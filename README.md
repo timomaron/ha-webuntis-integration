@@ -1,146 +1,121 @@
 # WebUntis Stundenplan für Home Assistant
 
-Eigene Home-Assistant-Integration, die den **persönlichen WebUntis-Stundenplan** liest
-und als Kalender und Sensoren bereitstellt. Sie liefert nur Daten. Was damit passiert,
-zum Beispiel die Heizung steuern, regeln die Automatisierungen in Home Assistant.
+Eine **einfache** Home-Assistant-Integration. Sie liest den eigenen
+WebUntis-Stundenplan und erzeugt pro Raum zwei Sensoren mit Uhrzeiten.
+Damit kann eine Automatisierung zum Beispiel die Heizung steuern.
 
-Entstanden im Rahmen des MINT-Projektkurses *Zukunftsingenieur:innen* (Projekt:
-automatische Heizungssteuerung eines Klassenraums).
+Entstanden im MINT-Projektkurs *Zukunftsingenieur:innen*
+(Projekt: automatische Heizungssteuerung eines Klassenraums).
 
-## Was die Integration bereitstellt
+> Die frühere, umfangreichere Version mit Einrichtungsmenü, Kalender und
+> Ferien-Sensor liegt im Branch [`erweitert`](../../tree/erweitert).
 
-| Entität | Typ | Bedeutung |
-|---|---|---|
-| Stundenplan | Kalender | Alle Stunden mit Fach und Raum (`location`). Entfall standardmäßig ausgeblendet. |
-| Nächste Stunde | Sensor (Zeitstempel) | Beginn der nächsten stattfindenden Stunde, Fach/Raum als Attribute. |
-| Schultag heute | Binärsensor | An, wenn heute mindestens eine Stunde stattfindet. |
-| Ferien | Binärsensor | An während der Ferien laut WebUntis. |
-| Raum *X* belegt | Binärsensor (Belegung) | An, solange Unterricht im Raum ist. Kurze Pausen zählen mit. |
-| Raum *X* nächster Beginn | Sensor (Zeitstempel) | Beginn des nächsten Unterrichtsblocks in diesem Raum. |
-| Raum *X* Ende | Sensor (Zeitstempel) | Ende des laufenden (sonst des nächsten) Blocks in diesem Raum. |
+## Was du bekommst
 
-Die Raum-Entitäten werden nur für die Räume angelegt, die du bei der Einrichtung
-oder später in den Optionen auswählst.
+Für jeden Raum, den du angibst (Beispiel Raum 327):
 
-**Blöcke:** Liegen zwischen zwei Stunden im selben Raum höchstens 20 Minuten
-(einstellbar), gelten sie als ein Block. Der Raum wird in der Pause also nicht abgesenkt.
-Entfallene Stunden zählen nie.
+| Sensor | Bedeutung |
+|---|---|
+| `sensor.raum_327_nachster_beginn` | Wann beginnt der nächste Unterricht im Raum? |
+| `sensor.raum_327_ende` | Wann endet der laufende (oder nächste) Unterricht? |
 
-**Unterschiede zur HACS-Integration von JonasJoKuJonas**
+Stunden mit kurzer Pause dazwischen (Standard: bis 20 Minuten) zählen als
+ein Block. So wird nicht in jeder Pause abgesenkt. Entfallene Stunden werden
+ignoriert.
 
-- Fertige Zeitstempel-Sensoren pro Raum. Automatisierungen brauchen keinen
-  Kalender-Trigger mehr, ein Zeit-Trigger mit Versatz reicht.
-- Fällt WebUntis oder das Internet aus, wird bis zu 24 Stunden mit dem zuletzt
-  geladenen Stundenplan weitergearbeitet, statt dass alle Entitäten „nicht verfügbar“ werden.
-- Datensparsam: Abgerufen werden nur Zeiten, Fächer und Räume, keine Lehrkräfte
-  und keine Klassen.
-- Anmeldung pro Abruf und anschließende Abmeldung. Es bleibt keine Sitzung offen.
+## So funktioniert der Code
 
-Beide Integrationen können parallel installiert sein, sie stören sich nicht.
+Es gibt nur zwei wichtige Dateien in `custom_components/webuntis_stundenplan/`:
 
-## Installation über HACS
+| Datei | Aufgabe |
+|---|---|
+| `webuntis.py` | Holt den Stundenplan von WebUntis und rechnet damit. Normales Python ohne Home Assistant. |
+| `sensor.py` | Baut daraus die Sensoren für Home Assistant. |
+| `__init__.py` | Bleibt leer, muss aber existieren. |
+| `manifest.json` | Steckbrief der Integration (Name, Version). |
 
-1. HACS → oben rechts ⋮ → **Benutzerdefinierte Repositories**.
-2. URL dieses Repositories eintragen, Kategorie **Integration**, hinzufügen.
-3. „WebUntis Stundenplan“ in HACS herunterladen und Home Assistant neu starten.
-4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → WebUntis Stundenplan**.
-5. Als Server am einfachsten die komplette Adresse der WebUntis-Anmeldeseite einfügen,
-   zum Beispiel `https://nessa.webuntis.com/WebUntis/?school=meine-schule#/basic/login`.
-   Server und Schulname werden dann automatisch erkannt.
-6. Benutzername und Passwort eingeben, danach die Räume auswählen.
+Ablauf:
 
-Optionen (über **Konfigurieren** bei der Integration): Räume, Pausen zusammenfassen bis
-(Minuten), Tage im Voraus (Standard 7), Abrufintervall (Standard 15 Minuten),
-Entfall im Kalender anzeigen.
+```
+WebUntis  --(alle 15 min)-->  webuntis.py: stunden_holen()
+                                   |  Liste aller Stunden
+                                   v
+                              webuntis.py: bloecke_fuer_raum()
+                                   |  Blöcke für Raum 327
+                                   v
+Home Assistant --(jede min)--> sensor.py: update()
+                                   |  naechster_beginn() / naechstes_ende()
+                                   v
+                              Sensor-Wert (Uhrzeit) -> Automatisierung -> Thermostat
+```
 
-> **Hinweis:** Konten, die nur über Schul-SSO oder mit Zwei-Faktor-Anmeldung
-> funktionieren, werden von der WebUntis-Schnittstelle nicht unterstützt.
+Jede Zeile im Code ist kommentiert.
 
-## Beispiel: Heizung für Raum 327
+## Installation
 
-Die Entitäts-IDs findest du unter *Einstellungen → Geräte & Dienste → WebUntis
-Stundenplan → Entitäten*. Hier als Platzhalter `…_raum_327_…`.
+1. HACS → ⋮ → **Benutzerdefinierte Repositories** →
+   `https://github.com/timomaron/ha-webuntis-integration`, Kategorie **Integration**.
+   Danach herunterladen. (Alternativ den Ordner `custom_components/webuntis_stundenplan`
+   von Hand nach `/config/custom_components/` kopieren.)
+2. In die `secrets.yaml` das Passwort schreiben:
+   ```yaml
+   webuntis_passwort: "dein-passwort"
+   ```
+3. In die `configuration.yaml`:
+   ```yaml
+   sensor:
+     - platform: webuntis_stundenplan
+       server: nessa.webuntis.com      # aus der WebUntis-Login-Adresse
+       schule: meine-schule            # steht in der Login-Adresse hinter school=
+       benutzer: timo
+       passwort: !secret webuntis_passwort
+       raeume:
+         - "327"
+       max_pause: 20                   # optional, in Minuten
+   ```
+4. Home Assistant neu starten.
+
+## Beispiel-Automatisierung: Raum 327 heizen
 
 ```yaml
 alias: Raum 327 – Heizung nach Stundenplan
 mode: queued
 triggers:
+  # 10 Minuten vor Unterrichtsbeginn
   - trigger: time
     at:
-      entity_id: sensor.webuntis_timo_raum_327_nachster_beginn
+      entity_id: sensor.raum_327_nachster_beginn
       offset: "-00:10:00"
     id: heizen
+  # Zum Unterrichtsende
   - trigger: time
-    at: sensor.webuntis_timo_raum_327_ende
+    at: sensor.raum_327_ende
     id: absenken
-actions:
-  - choose:
-      - conditions:
-          - condition: trigger
-            id: heizen
-        sequence:
-          - action: climate.set_temperature
-            target:
-              entity_id: climate.trv_1_raum_327
-            data:
-              temperature: 22
-      - conditions:
-          - condition: trigger
-            id: absenken
-        sequence:
-          - action: climate.set_temperature
-            target:
-              entity_id: climate.trv_1_raum_327
-            data:
-              temperature: 16
-```
-
-Alternativ mit dem Belegungssensor (ohne Vorlauf):
-
-```yaml
-triggers:
-  - trigger: state
-    entity_id: binary_sensor.webuntis_timo_raum_327_belegt
 actions:
   - action: climate.set_temperature
     target:
       entity_id: climate.trv_1_raum_327
     data:
-      temperature: "{{ 22 if trigger.to_state.state == 'on' else 16 }}"
+      temperature: "{{ 22 if trigger.id == 'heizen' else 16 }}"
 ```
 
-## Zugang vorher testen (ohne Home Assistant)
+## Zugang im Terminal testen (ohne Home Assistant)
 
 ```bash
-pip install aiohttp
-python scripts/probe.py "https://nessa.webuntis.com/WebUntis/?school=meine-schule" benutzername
+pip install requests
+python custom_components/webuntis_stundenplan/webuntis.py nessa.webuntis.com meine-schule timo
 ```
 
-Das Passwort wird verdeckt abgefragt. Ausgegeben werden die Stunden der nächsten
-7 Tage, die gefundenen Räume und die nächsten Ferien.
+Das Passwort wird verdeckt abgefragt, dann erscheinen deine Stunden der nächsten 7 Tage.
 
-## Aufbau
-
-```
-custom_components/webuntis_stundenplan/
-├── api.py           JSON-RPC-Client für WebUntis (ohne Home-Assistant-Abhängigkeit)
-├── timetable.py     Stunden, Blöcke pro Raum, Ferien (reine Logik)
-├── coordinator.py   Abruf alle 15 min, Weiterarbeit mit altem Stand bei Ausfall
-├── calendar.py      Kalender-Entität
-├── sensor.py        Zeitstempel-Sensoren
-├── binary_sensor.py Raum belegt, Schultag, Ferien
-└── config_flow.py   Einrichtung und Optionen in der Oberfläche
-```
-
-Datenfluss: WebUntis (Internet) → `api.py` → `timetable.py` → Entitäten →
-Automatisierung → MQTT/Zigbee2MQTT → Thermostat.
-
-## Entwicklung
+## Tests
 
 ```bash
 pip install -r requirements_test.txt
 pytest
 ```
 
-Die Tests simulieren WebUntis und prüfen Logik, Einrichtung, Optionen,
-Zeitverhalten der Sensoren und das Verhalten bei Verbindungsabbruch.
+Die Tests simulieren WebUntis. Es wird also kein echtes Konto gebraucht.
+
+> Konten, die nur über Schul-SSO oder Zwei-Faktor-Anmeldung funktionieren,
+> werden von der WebUntis-Schnittstelle nicht unterstützt.

@@ -1,131 +1,160 @@
-"""Zeitstempel-Sensoren für Automatisierungen.
+"""
+sensor.py – Die Sensoren, die in Home Assistant erscheinen.
 
-Die Raum-Sensoren sind für Zeit-Trigger mit Versatz gedacht, z. B.
-"10 Minuten vor ``Raum 327 nächster Beginn`` auf 22 °C heizen".
+Pro Raum gibt es zwei Sensoren:
+  * "Raum 327 nächster Beginn"  -> wann beginnt der nächste Unterricht?
+  * "Raum 327 Ende"             -> wann endet der aktuelle/nächste Unterricht?
+
+Beide enthalten eine Uhrzeit. Damit kann eine Automatisierung z. B.
+"10 Minuten vor Beginn auf 22 °C heizen" (siehe README).
+
+Eingerichtet wird das Ganze in der configuration.yaml:
+
+    sensor:
+      - platform: webuntis_stundenplan
+        server: nessa.webuntis.com
+        schule: meine-schule
+        benutzer: timo
+        passwort: !secret webuntis_passwort
+        raeume:
+          - "327"
 """
 
-from __future__ import annotations
+from datetime import timedelta
+import logging
 
-from datetime import datetime
-from typing import Any
+import voluptuous as vol  # prüft, ob die Angaben in der YAML-Datei stimmen
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.components.sensor import (
+    PLATFORM_SCHEMA,
+    SensorDeviceClass,
+    SensorEntity,
+)
+import homeassistant.helpers.config_validation as cv
 from homeassistant.util import dt as dt_util
 
-from .coordinator import WebUntisConfigEntry, WebUntisCoordinator
-from .entity import WebUntisEntity, room_key
-from .timetable import (
-    Block,
-    current_block,
-    next_block,
-    next_lesson,
-    room_blocks,
+from .webuntis import (  # unsere eigene Datei webuntis.py
+    WebUntis,
+    bloecke_fuer_raum,
+    naechster_beginn,
+    naechstes_ende,
+)
+
+# Damit wir Meldungen ins Home-Assistant-Protokoll schreiben können
+_LOGGER = logging.getLogger(__name__)
+
+# Wie oft Home Assistant die Sensoren aktualisiert: jede Minute.
+# (Nötig, damit z. B. "nächster Beginn" pünktlich auf den nächsten Block springt.)
+SCAN_INTERVAL = timedelta(minutes=1)
+
+# Wie oft wir WIRKLICH bei WebUntis nachfragen: alle 15 Minuten.
+# (Jede Minute zu fragen wäre unnötig und belastet den Server.)
+ABRUF_INTERVALL = timedelta(minutes=15)
+
+# Diese Angaben müssen bzw. dürfen in der configuration.yaml stehen.
+# vol.Required = Pflicht, vol.Optional = freiwillig (mit Standardwert).
+PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend(
+    {
+        vol.Required("server"): cv.string,
+        vol.Required("schule"): cv.string,
+        vol.Required("benutzer"): cv.string,
+        vol.Required("passwort"): cv.string,
+        vol.Required("raeume"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("max_pause", default=20): cv.positive_int,  # in Minuten
+    }
 )
 
 
-async def async_setup_entry(
-    hass: HomeAssistant,
-    entry: WebUntisConfigEntry,
-    async_add_entities: AddConfigEntryEntitiesCallback,
-) -> None:
-    coordinator = entry.runtime_data
-    entities: list[SensorEntity] = [NextLessonSensor(coordinator)]
-    for room in coordinator.rooms:
-        entities.append(RoomNextStartSensor(coordinator, room))
-        entities.append(RoomEndSensor(coordinator, room))
-    async_add_entities(entities)
+def setup_platform(hass, config, add_entities, discovery_info=None):
+    """Wird von Home Assistant beim Start EINMAL aufgerufen.
+
+    'config' enthält die Angaben aus der configuration.yaml.
+    Mit 'add_entities' melden wir unsere Sensoren bei Home Assistant an.
+    """
+    webuntis = WebUntis(
+        config["server"], config["schule"], config["benutzer"], config["passwort"]
+    )
+    stundenplan = Stundenplan(webuntis)
+    max_pause = timedelta(minutes=config["max_pause"])
+
+    sensoren = []
+    for raum in config["raeume"]:
+        sensoren.append(BeginnSensor(stundenplan, raum, max_pause))
+        sensoren.append(EndeSensor(stundenplan, raum, max_pause))
+
+    # True = sofort einmal update() aufrufen, damit die Sensoren gleich Werte haben
+    add_entities(sensoren, True)
 
 
-def _block_attrs(block: Block | None) -> dict[str, Any]:
-    if block is None:
-        return {}
-    return {
-        "beginn": block.start.isoformat(),
-        "ende": block.end.isoformat(),
-        "faecher": block.subjects,
-        "stunden": len(block.lessons),
-    }
+class Stundenplan:
+    """Gemeinsamer Speicher für den Stundenplan.
+
+    Alle Sensoren benutzen DIESELBE Stundenplan-Instanz. So fragt nicht
+    jeder Sensor einzeln bei WebUntis an, sondern es gibt nur einen Abruf
+    alle 15 Minuten.
+    """
+
+    def __init__(self, webuntis):
+        self.webuntis = webuntis
+        self.stunden = []           # hier landet die Liste aus webuntis.py
+        self.letzter_abruf = None   # wann wir zuletzt gefragt haben
+
+    def aktualisieren(self):
+        """Fragt bei WebUntis nach – aber höchstens alle 15 Minuten."""
+        jetzt = dt_util.now()
+
+        # Zuletzt vor weniger als 15 Minuten gefragt? Dann nichts tun.
+        if self.letzter_abruf is not None and jetzt - self.letzter_abruf < ABRUF_INTERVALL:
+            return
+
+        self.letzter_abruf = jetzt
+        heute = jetzt.date()
+        try:
+            # Stundenplan für heute bis in 7 Tagen holen
+            self.stunden = self.webuntis.stunden_holen(heute, heute + timedelta(days=7))
+        except Exception as fehler:
+            # Kein Internet, WebUntis down, Passwort falsch, ...
+            # Wir schreiben eine Warnung ins Protokoll und behalten einfach den
+            # ALTEN Stundenplan. So läuft die Heizungssteuerung weiter.
+            _LOGGER.warning("WebUntis-Abruf fehlgeschlagen: %s", fehler)
 
 
-class NextLessonSensor(WebUntisEntity, SensorEntity):
-    """Beginn der nächsten stattfindenden Stunde (egal in welchem Raum)."""
+class BeginnSensor(SensorEntity):
+    """Sensor: Wann beginnt der nächste Unterricht in diesem Raum?"""
+
+    # TIMESTAMP sagt Home Assistant: "Mein Wert ist eine Uhrzeit."
+    # Nur dann funktioniert er als Zeit-Trigger in Automatisierungen.
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, stundenplan, raum, max_pause):
+        self.stundenplan = stundenplan
+        self.raum = raum
+        self.max_pause = max_pause
+        self._attr_name = f"Raum {raum} nächster Beginn"
+        # Eindeutige ID: Damit kannst du den Sensor in der Oberfläche umbenennen.
+        self._attr_unique_id = f"webuntis_raum_{raum}_beginn"
+
+    def update(self):
+        """Wird von Home Assistant jede Minute aufgerufen (SCAN_INTERVAL)."""
+        self.stundenplan.aktualisieren()
+        bloecke = bloecke_fuer_raum(self.stundenplan.stunden, self.raum, self.max_pause)
+        # Der Wert des Sensors = Beginn des nächsten Blocks
+        self._attr_native_value = naechster_beginn(bloecke, dt_util.now())
+
+
+class EndeSensor(SensorEntity):
+    """Sensor: Wann endet der aktuelle (oder nächste) Unterricht in diesem Raum?"""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _attr_translation_key = "next_lesson"
 
-    def __init__(self, coordinator: WebUntisCoordinator) -> None:
-        super().__init__(coordinator, "next_lesson")
+    def __init__(self, stundenplan, raum, max_pause):
+        self.stundenplan = stundenplan
+        self.raum = raum
+        self.max_pause = max_pause
+        self._attr_name = f"Raum {raum} Ende"
+        self._attr_unique_id = f"webuntis_raum_{raum}_ende"
 
-    @property
-    def native_value(self) -> datetime | None:
-        lesson = next_lesson(self.coordinator.data.lessons, dt_util.now())
-        return lesson.start if lesson else None
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        lesson = next_lesson(self.coordinator.data.lessons, dt_util.now())
-        if lesson is None:
-            return {}
-        return {
-            "fach": lesson.subject_long,
-            "raum": ", ".join(lesson.rooms),
-            "ende": lesson.end.isoformat(),
-            "vertretung": lesson.irregular,
-        }
-
-
-class _RoomSensor(WebUntisEntity, SensorEntity):
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
-
-    def __init__(self, coordinator: WebUntisCoordinator, room: str, key: str) -> None:
-        super().__init__(coordinator, f"room_{room_key(room)}_{key}")
-        self.room = room
-        self._attr_translation_placeholders = {"room": room}
-
-    def _blocks(self) -> list[Block]:
-        return room_blocks(
-            self.coordinator.data.lessons, self.room, self.coordinator.max_gap
-        )
-
-
-class RoomNextStartSensor(_RoomSensor):
-    """Beginn des nächsten Unterrichtsblocks in einem Raum."""
-
-    _attr_translation_key = "room_next_start"
-
-    def __init__(self, coordinator: WebUntisCoordinator, room: str) -> None:
-        super().__init__(coordinator, room, "next_start")
-
-    @property
-    def native_value(self) -> datetime | None:
-        block = next_block(self._blocks(), dt_util.now())
-        return block.start if block else None
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        return _block_attrs(next_block(self._blocks(), dt_util.now()))
-
-
-class RoomEndSensor(_RoomSensor):
-    """Ende des laufenden Blocks, sonst Ende des nächsten Blocks."""
-
-    _attr_translation_key = "room_end"
-
-    def __init__(self, coordinator: WebUntisCoordinator, room: str) -> None:
-        super().__init__(coordinator, room, "end")
-
-    def _block(self) -> Block | None:
-        blocks = self._blocks()
-        now = dt_util.now()
-        return current_block(blocks, now) or next_block(blocks, now)
-
-    @property
-    def native_value(self) -> datetime | None:
-        block = self._block()
-        return block.end if block else None
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        return _block_attrs(self._block())
+    def update(self):
+        self.stundenplan.aktualisieren()
+        bloecke = bloecke_fuer_raum(self.stundenplan.stunden, self.raum, self.max_pause)
+        self._attr_native_value = naechstes_ende(bloecke, dt_util.now())
