@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "WebUntis account",
+        "description": "Sign in with your WebUntis account. You can paste the address of your WebUntis login page as the server; the school name is then detected automatically.",
+        "data": {
+          "server": "Server or login URL",
+          "school": "School name (school login name)",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "server": "For example nessa.webuntis.com",
+          "school": "Found in the login URL after school=. Leave empty if you pasted the full URL."
+        }
+      },
+      "rooms": {
+        "title": "Rooms",
+        "description": "Create sensors for which rooms? The list contains the rooms from your timetable for the next two weeks. You can also type room names and change the selection later in the options.",
+        "data": {
+          "rooms": "Rooms"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "Signing in as {username} failed. Please enter the current password.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Username, password or school name is wrong.",
+      "cannot_connect": "Cannot reach WebUntis. Is the server correct?",
+      "no_timetable": "This account has no timetable of its own (e.g. a parent account).",
+      "invalid_server": "Invalid server.",
+      "school_required": "Please enter the school name.",
+      "unknown": "Unexpected error, see the log."
+    },
+    "abort": {
+      "already_configured": "This account is already configured.",
+      "reauth_successful": "Re-authentication was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "rooms": "Rooms",
+          "max_gap": "Merge breaks up to",
+          "days_ahead": "Days to load ahead",
+          "scan_interval": "Update interval",
+          "show_cancelled": "Show cancelled lessons in the calendar"
+        },
+        "data_description": {
+          "max_gap": "If two lessons in the same room are at most this many minutes apart, the room counts as occupied throughout.",
+          "show_cancelled": "Cancelled lessons are prefixed with \"Entfall:\". Room sensors always ignore them."
+        }
+      }
+    }
+  },
+  "entity": {
+    "calendar": {
+      "timetable": { "name": "Timetable" }
+    },
+    "sensor": {
+      "next_lesson": { "name": "Next lesson" },
+      "room_next_start": { "name": "Room {room} next start" },
+      "room_end": { "name": "Room {room} end" }
+    },
+    "binary_sensor": {
+      "room_occupied": { "name": "Room {room} occupied" },
+      "school_day": { "name": "School day today" },
+      "holiday": { "name": "Holidays" }
+    }
+  }
+}

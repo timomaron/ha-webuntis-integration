@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "WebUntis-Zugang",
+        "description": "Melde dich mit deinem WebUntis-Konto an. Als Server kannst du auch einfach die Adresse der WebUntis-Anmeldeseite einfügen, dann wird der Schulname automatisch erkannt.",
+        "data": {
+          "server": "Server oder Login-URL",
+          "school": "Schulname (Login-Name der Schule)",
+          "username": "Benutzername",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "server": "Zum Beispiel nessa.webuntis.com",
+          "school": "Steht in der Login-URL hinter school=. Leer lassen, wenn du die ganze URL eingefügt hast."
+        }
+      },
+      "rooms": {
+        "title": "Räume",
+        "description": "Für welche Räume sollen Sensoren angelegt werden? Die Liste enthält die Räume aus deinem Stundenplan der nächsten zwei Wochen. Du kannst auch eigene Raumnamen eintippen und die Auswahl später in den Optionen ändern.",
+        "data": {
+          "rooms": "Räume"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Erneut anmelden",
+        "description": "Die Anmeldung für {username} ist fehlgeschlagen. Bitte gib das aktuelle Passwort ein.",
+        "data": {
+          "password": "Passwort"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Benutzername, Passwort oder Schulname ist falsch.",
+      "cannot_connect": "WebUntis ist nicht erreichbar. Stimmt der Server?",
+      "no_timetable": "Dieses Konto hat keinen eigenen Stundenplan (z. B. Elternkonto).",
+      "invalid_server": "Ungültiger Server.",
+      "school_required": "Bitte den Schulnamen angeben.",
+      "unknown": "Unerwarteter Fehler, siehe Protokoll."
+    },
+    "abort": {
+      "already_configured": "Dieses Konto ist bereits eingerichtet.",
+      "reauth_successful": "Erneute Anmeldung erfolgreich."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Optionen",
+        "data": {
+          "rooms": "Räume",
+          "max_gap": "Pausen zusammenfassen bis",
+          "days_ahead": "Tage im Voraus laden",
+          "scan_interval": "Abrufintervall",
+          "show_cancelled": "Entfallene Stunden im Kalender zeigen"
+        },
+        "data_description": {
+          "max_gap": "Liegen zwischen zwei Stunden im selben Raum höchstens so viele Minuten, gilt der Raum durchgehend als belegt.",
+          "show_cancelled": "Entfallene Stunden werden mit „Entfall:“ markiert. Auf die Raum-Sensoren hat das keinen Einfluss, dort zählen sie nie."
+        }
+      }
+    }
+  },
+  "entity": {
+    "calendar": {
+      "timetable": { "name": "Stundenplan" }
+    },
+    "sensor": {
+      "next_lesson": { "name": "Nächste Stunde" },
+      "room_next_start": { "name": "Raum {room} nächster Beginn" },
+      "room_end": { "name": "Raum {room} Ende" }
+    },
+    "binary_sensor": {
+      "room_occupied": { "name": "Raum {room} belegt" },
+      "school_day": { "name": "Schultag heute" },
+      "holiday": { "name": "Ferien" }
+    }
+  }
+}
