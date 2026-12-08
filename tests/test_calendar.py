@@ -83,15 +83,15 @@ async def test_automatisierung_aus_readme(hass, freezer):
     from homeassistant.helpers.template import Template
 
     readme = (Path(__file__).parents[1] / "README.md").read_text()
-    text = "alias: Raum 327" + readme.split("```yaml\nalias: Raum 327")[1].split("```")[0]
+    text = "alias: Room 327" + readme.split("```yaml\nalias: Room 327")[1].split("```")[0]
     variablen = yaml.safe_load(text)["actions"][1]["variables"]
 
     def ziel(orte):
         termine = [{"location": ort} for ort in orte]
-        termine_327 = Template(variablen["termine_327"], hass).async_render(
-            {"termine": termine})
-        return Template(variablen["ziel"], hass).async_render(
-            {"termine_327": termine_327})
+        events_327 = Template(variablen["events_327"], hass).async_render(
+            {"events": termine})
+        return Template(variablen["target_temp"], hass).async_render(
+            {"events_327": events_327})
 
     assert ziel(["327"]) == 20
     assert ziel(["327, 328"]) == 20
@@ -127,7 +127,7 @@ async def test_ganze_automatisierung(hass, freezer):
     freezer.move_to("2026-12-07 07:30:00+01:00")
 
     readme = (Path(__file__).parents[1] / "README.md").read_text()
-    text = "alias: Raum 327" + readme.split("```yaml\nalias: Raum 327")[1].split("```")[0]
+    text = "alias: Room 327" + readme.split("```yaml\nalias: Room 327")[1].split("```")[0]
     automatisierung = yaml.safe_load(text)
 
     # Simuliertes Thermostat: steht auf 14 °C

@@ -1,64 +1,63 @@
-# WebUntis Stundenplan für Home Assistant
+# WebUntis timetable for Home Assistant
 
-Eine **einfache** Home-Assistant-Integration. Sie liest den eigenen
-WebUntis-Stundenplan und stellt ihn in Home Assistant **als Kalender** bereit.
-Mehr macht sie nicht. Was mit dem Kalender passiert, zum Beispiel die Heizung
-eines Raums steuern, regelst du in einer Automatisierung.
+A **simple** Home Assistant integration. It reads your own WebUntis timetable
+and provides it in Home Assistant **as a calendar**. That is all it does.
+What happens with the calendar, for example controlling the heating of a
+room, is up to your automations.
 
-Entstanden im MINT-Projektkurs *Zukunftsingenieur:innen*
-(Projekt: automatische Heizungssteuerung eines Klassenraums).
+Created in the STEM project course *Zukunftsingenieur:innen*
+(project: automatic heating control for a classroom).
 
-> Ältere Versionen: Branch [`yaml`](../../tree/yaml) (Einrichtung über configuration.yaml),
-> [`sensoren`](../../tree/sensoren) (Zeitstempel-Sensoren pro Raum) und
-> [`erweitert`](../../tree/erweitert) (Optionsmenü, Ferien-Sensor usw.).
+> Older versions: branch [`yaml`](../../tree/yaml) (setup via configuration.yaml),
+> [`sensoren`](../../tree/sensoren) (timestamp sensors per room) and
+> [`erweitert`](../../tree/erweitert) (options menu, holiday sensor, etc.).
 
-## Was du bekommst
+## What you get
 
-Einen Kalender `calendar.webuntis_stundenplan`. Jede Unterrichtsstunde ist ein Termin:
+A calendar `calendar.webuntis_stundenplan`. Every lesson is an event:
 
-| Feld | Inhalt | Beispiel |
+| Field | Content | Example |
 |---|---|---|
-| Titel (`summary`) | Fach | `Physik` |
-| Ort (`location`) | Raum | `327` |
-| Beginn / Ende | Uhrzeit der Stunde | `07:55` – `08:40` |
+| Title (`summary`) | Subject | `Physik` |
+| Location (`location`) | Room | `327` |
+| Start / end | Time of the lesson | `07:55` – `08:40` |
 
-Entfallene Stunden kommen gar nicht erst in den Kalender. Geladen werden
-heute und die nächsten 7 Tage, neu abgefragt wird alle 15 Minuten. Ist
-WebUntis oder das Internet nicht erreichbar, bleiben die alten Termine stehen.
+Cancelled lessons are left out entirely. The integration loads today and the
+next 7 days and checks for changes every 15 minutes. If WebUntis or the
+internet is unreachable, the previous events are kept.
 
-## So funktioniert der Code
+## How the code works
 
-Die Dateien in `custom_components/webuntis_stundenplan/`:
+The files in `custom_components/webuntis_stundenplan/`:
 
-| Datei | Aufgabe |
+| File | Purpose |
 |---|---|
-| `config_flow.py` | Einrichtungsfenster in der Oberfläche, prüft die Angaben mit einem Testabruf |
-| `__init__.py` | Startet und stoppt die Integration |
-| `calendar.py` | Gibt die Stunden als Kalender an Home Assistant |
-| `webuntis.py` | Holt den Stundenplan von WebUntis (normales Python, ohne Home Assistant) |
-| `translations/` | Texte des Einrichtungsfensters (deutsch und englisch) |
-| `manifest.json` | Steckbrief der Integration (Name, Version) |
+| `config_flow.py` | Setup dialog in the UI; checks the details with a test request |
+| `__init__.py` | Starts and stops the integration |
+| `calendar.py` | Provides the lessons to Home Assistant as a calendar |
+| `webuntis.py` | Fetches the timetable from WebUntis (plain Python, no Home Assistant) |
+| `translations/` | Texts of the setup dialog (German and English) |
+| `manifest.json` | Basic information about the integration (name, version) |
 
 ```
-WebUntis --(alle 15 min)--> webuntis.py: stunden_holen()
-                                 |  Liste der Stunden
-                                 v
-                            calendar.py: update()  -> Termine (CalendarEvent)
-                                 |
-                                 v
-Automatisierung --(jede min)--> calendar.get_events -> Raum 327? -> Thermostat
+WebUntis --(every 15 min)--> webuntis.py: stunden_holen()
+                                  |  list of lessons
+                                  v
+                             calendar.py: update()  -> events (CalendarEvent)
+                                  |
+                                  v
+Automation --(every min)--> calendar.get_events -> room 327? -> thermostat
 ```
 
-Jede Zeile im Code ist kommentiert.
+Every line of the code is commented (in German).
 
 ## Installation
 
-1. **Herunterladen:** Über HACS bzw. den Marketplace (seit Home Assistant 2026.11)
-   das Repository `https://github.com/timomaron/ha-webuntis-integration` als
-   benutzerdefiniertes Repository vom Typ **Integration** hinzufügen und
-   **WebUntis Stundenplan** herunterladen.
+1. **Download:** In HACS or the Marketplace (since Home Assistant 2026.11),
+   add `https://github.com/timomaron/ha-webuntis-integration` as a custom
+   repository of type **Integration** and download **WebUntis Stundenplan**.
 
-   Alternativ ohne HACS im Terminal:
+   Alternatively, without HACS, in the terminal:
    ```bash
    cd /tmp
    wget -O webuntis.tar.gz https://github.com/timomaron/ha-webuntis-integration/archive/refs/heads/main.tar.gz
@@ -66,40 +65,41 @@ Jede Zeile im Code ist kommentiert.
    rm -rf /config/custom_components/webuntis_stundenplan
    cp -r ha-webuntis-integration-main/custom_components/webuntis_stundenplan /config/custom_components/
    ```
-2. Home Assistant **neu starten**.
-3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → WebUntis Stundenplan**.
-4. Im Fenster eintragen:
-   - **Server**, z. B. `thh-gym-waltrop.webuntis.com`. Die ganze Adresse aus dem Browser geht auch.
-   - **Schule**, also der Login-Name der Schule.
-   - **Benutzername** und **Passwort** wie bei der WebUntis-Anmeldung.
+2. **Restart** Home Assistant.
+3. **Settings → Devices & services → Add integration → WebUntis Stundenplan**.
+4. Fill in the dialog:
+   - **Server**, e.g. `thh-gym-waltrop.webuntis.com`. Pasting the full address from the browser also works.
+   - **School**, i.e. the school's login name.
+   - **Username** and **password**, the same as for the WebUntis login.
 
-   Server und Schule findest du in WebUntis unter **Profil → Freigaben →
-   Untis Mobile → Anzeigen**.
+   You can find the server and school in WebUntis under **Profile → Sharing →
+   Untis Mobile → Show**.
 
-Beim Absenden wird sofort ein Testabruf gemacht. Stimmt etwas nicht, steht
-die Fehlermeldung direkt im Fenster (z. B. „Benutzername oder Passwort ist falsch“).
+When you submit, a test request is made right away. If something is wrong,
+the error is shown directly in the dialog (e.g. "Username or password is wrong").
 
-> **Umstieg von der YAML-Version:** Vorher den `calendar:`-Block mit
-> `platform: webuntis_stundenplan` aus der `configuration.yaml` und die Zeile
-> `webuntis_passwort` aus der `secrets.yaml` löschen.
+> **Switching from the YAML version:** First delete the `calendar:` block with
+> `platform: webuntis_stundenplan` from `configuration.yaml` and the
+> `webuntis_passwort` line from `secrets.yaml`.
 
-## Automatisierung: Raum 327 heizen
+## Automation: heating room 327
 
-Jede Minute wird nachgesehen, ob in den nächsten 15 Minuten (laufende Stunden
-eingeschlossen) Unterricht in Raum 327 ist. Dadurch passieren zwei Dinge von selbst:
+Every minute, the automation checks whether there is a lesson in room 327
+within the next 15 minutes (lessons already in progress included). This
+gives you two things automatically:
 
-- **Vorheizen:** 15 Minuten vor Stundenbeginn wird schon geheizt.
-- **Pausen überbrücken:** Bei Pausen unter 15 Minuten ist die nächste Stunde schon
-  im Blick, also wird nicht abgesenkt.
+- **Pre-heating:** heating starts 15 minutes before a lesson begins.
+- **Bridging breaks:** for breaks shorter than 15 minutes the next lesson is
+  already in view, so the temperature is not lowered.
 
 ```yaml
-alias: Raum 327 Heizungskontrolle
+alias: Room 327 heating control
 mode: single
 triggers:
   - trigger: time_pattern
     minutes: /1
 actions:
-  # 1. Alle Termine der nächsten 15 Minuten holen (laufende Stunden inklusive)
+  # 1. Get all events in the next 15 minutes (lessons in progress included)
   - action: calendar.get_events
     target:
       entity_id: calendar.webuntis_stundenplan
@@ -108,41 +108,42 @@ actions:
         minutes: 15
     response_variable: agenda
 
-  # 2. Ziel-Temperatur: Unterricht in 327 -> 20 °C, sonst 14 °C
-  #    '^327([^0-9]|$)' = Ort beginnt mit 327, danach kommt keine Ziffer
-  #    oder der Text ist zu Ende (also nicht 3270). Klappt auch bei "327, 328".
+  # 2. Target temperature: lesson in 327 -> 20 °C, otherwise 14 °C
+  #    '^327([^0-9]|$)' = location starts with 327, followed by a non-digit
+  #    or the end of the text (so 3270 does not match). Also works for "327, 328".
   - variables:
-      termine: "{{ agenda['calendar.webuntis_stundenplan'].events }}"
-      termine_327: "{{ termine | selectattr('location', 'search', '^327([^0-9]|$)') | list }}"
-      ziel: "{{ 20 if termine_327 else 14 }}"
+      events: "{{ agenda['calendar.webuntis_stundenplan'].events }}"
+      events_327: "{{ events | selectattr('location', 'search', '^327([^0-9]|$)') | list }}"
+      target_temp: "{{ 20 if events_327 else 14 }}"
 
-  # 3. Nur weitermachen, wenn sich etwas ändern würde (schont die Batterie)
+  # 3. Only continue if something would change (saves the thermostat's battery)
   - condition: template
     value_template: >
-      {{ state_attr('climate.trv_1_raum_327', 'temperature') | float(0) != ziel | float
+      {{ state_attr('climate.trv_1_raum_327', 'temperature') | float(0) != target_temp | float
          or not is_state('climate.trv_1_raum_327', 'heat') }}
 
-  # 4. Thermostat stellen
+  # 4. Set the thermostat
   - action: climate.set_temperature
     target:
       entity_id: climate.trv_1_raum_327
     data:
-      temperature: "{{ ziel }}"
+      temperature: "{{ target_temp }}"
       hvac_mode: heat
 ```
 
-Weitere Räume: Automatisierung kopieren und `327` sowie das Thermostat ersetzen.
+More rooms: copy the automation and replace `327` and the thermostat.
 
-## Zugang im Terminal testen (ohne Home Assistant)
+## Testing your login in the terminal (without Home Assistant)
 
-Im Hauptordner des Repositorys:
+In the root folder of the repository:
 
 ```bash
 pip install requests
-python -m custom_components.webuntis_stundenplan.webuntis nessa.webuntis.com meine-schule timo
+python -m custom_components.webuntis_stundenplan.webuntis nessa.webuntis.com my-school my-username
 ```
 
-Das Passwort wird verdeckt abgefragt, dann erscheinen deine Stunden der nächsten 7 Tage.
+The password is asked for without being shown, then your lessons for the next
+7 days are printed.
 
 ## Tests
 
@@ -151,7 +152,7 @@ pip install -r requirements_test.txt
 pytest
 ```
 
-Die Tests simulieren WebUntis. Es wird also kein echtes Konto gebraucht.
+The tests simulate WebUntis, so no real account is needed.
 
-> Konten, die nur über Schul-SSO oder Zwei-Faktor-Anmeldung funktionieren,
-> werden von der WebUntis-Schnittstelle nicht unterstützt.
+> Accounts that can only sign in via school SSO or two-factor authentication
+> are not supported by the WebUntis interface.
