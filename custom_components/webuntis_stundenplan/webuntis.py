@@ -1,16 +1,14 @@
 """
-webuntis.py – Holt den Stundenplan von WebUntis und rechnet damit.
+webuntis.py – Holt den Stundenplan von WebUntis.
 
 Diese Datei hat NICHTS mit Home Assistant zu tun. Sie ist ganz normales
 Python. Dadurch kannst du sie auch alleine im Terminal ausprobieren
 (siehe ganz unten: "Zum Ausprobieren im Terminal").
 
 Inhalt:
-  1. Klasse WebUntis        -> spricht mit dem WebUntis-Server
-  2. zeit_umrechnen()       -> macht aus 20261207 und 755 eine echte Uhrzeit
-  3. bloecke_fuer_raum()    -> fasst Stunden in einem Raum zu Blöcken zusammen
-  4. naechster_beginn()     -> wann beginnt der nächste Block?
-  5. naechstes_ende()       -> wann endet der aktuelle/nächste Block?
+  1. Klasse WebUntis      -> spricht mit dem WebUntis-Server
+  2. datum_als_zahl()     -> macht aus einem Datum die Zahl 20261207
+  3. zeit_umrechnen()     -> macht aus 20261207 und 755 eine echte Uhrzeit
 """
 
 from datetime import date, datetime, timedelta
@@ -78,7 +76,7 @@ class WebUntis:
 
         Gibt eine Liste von Dictionaries zurück, sortiert nach Uhrzeit, z. B.:
             [{"beginn": datetime(...7:55), "ende": datetime(...8:40),
-              "fach": "PH", "raeume": ["327"]}, ...]
+              "fach": "Physik", "raum": "327"}, ...]
         """
         # Eine "Session" merkt sich Cookies. WebUntis erkennt uns nach dem
         # Anmelden an einem Cookie namens JSESSIONID wieder.
@@ -117,7 +115,7 @@ class WebUntis:
                             # Lehrkräfte fragen wir absichtlich nicht ab
                             # (Datensparsamkeit, siehe Projektarbeit Kap. 2.8).
                             "roomFields": ["name"],
-                            "subjectFields": ["name"],
+                            "subjectFields": ["name", "longname"],
                         }
                     },
                 )
@@ -133,21 +131,28 @@ class WebUntis:
         # --- Schritt 4: Antwort in eine einfache Liste umbauen ---
         # Eine Periode von WebUntis sieht etwa so aus:
         #   {"date": 20261207, "startTime": 755, "endTime": 840,
-        #    "su": [{"name": "PH"}], "ro": [{"name": "327"}], "code": "cancelled"}
+        #    "su": [{"name": "PH", "longname": "Physik"}],
+        #    "ro": [{"name": "327"}], "code": "cancelled"}
         stunden = []
         for periode in perioden:
             # Entfallene Stunden überspringen – da muss nicht geheizt werden.
             if periode.get("code") == "cancelled":
                 continue
 
+            # "su" = subjects (Fächer), "ro" = rooms (Räume).
+            # Beides sind Listen, weil eine Stunde mehrere haben kann.
+            faecher = periode.get("su", [])
+            raeume = periode.get("ro", [])
+
             stunden.append(
                 {
                     "beginn": zeit_umrechnen(periode["date"], periode["startTime"]),
                     "ende": zeit_umrechnen(periode["date"], periode["endTime"]),
-                    # "su" = subjects (Fächer), "ro" = rooms (Räume).
-                    # Beides sind Listen, weil eine Stunde mehrere haben kann.
-                    "fach": ", ".join(f["name"] for f in periode.get("su", [])),
-                    "raeume": [r["name"] for r in periode.get("ro", [])],
+                    # Langer Fachname, z. B. "Physik" (falls vorhanden, sonst "PH")
+                    "fach": ", ".join(f.get("longname") or f["name"] for f in faecher)
+                    or "Unterricht",
+                    # Raum, z. B. "327". Bei mehreren Räumen: "327, 328"
+                    "raum": ", ".join(r["name"] for r in raeume),
                 }
             )
 
@@ -157,7 +162,7 @@ class WebUntis:
 
 
 # ---------------------------------------------------------------------------
-# 2. Datum und Uhrzeit umrechnen
+# 2. + 3. Datum und Uhrzeit umrechnen
 # ---------------------------------------------------------------------------
 def datum_als_zahl(tag):
     """date(2026, 12, 7) -> 20261207  (so will WebUntis das Datum haben)"""
@@ -188,67 +193,16 @@ def zeit_umrechnen(datum, uhrzeit):
 
 
 # ---------------------------------------------------------------------------
-# 3. Stunden zu Blöcken zusammenfassen
-# ---------------------------------------------------------------------------
-def bloecke_fuer_raum(stunden, raum, max_pause=timedelta(minutes=20)):
-    """Fasst die Stunden EINES Raums zu Blöcken zusammen.
-
-    Warum? Damit die Heizung nicht in jeder 5-Minuten-Pause absenkt.
-
-    Beispiel für Raum 327 (max_pause = 20 Minuten):
-        07:55-08:40 Physik  ┐  nur 5 Min Pause
-        08:45-09:30 Physik  ┘  -> EIN Block 07:55-09:30
-        11:45-12:30 Physik     2 Std 15 Min Pause -> NEUER Block 11:45-12:30
-
-    Ergebnis: [{"beginn": 07:55, "ende": 09:30}, {"beginn": 11:45, "ende": 12:30}]
-    """
-    bloecke = []
-
-    for stunde in stunden:
-        # Stunden in anderen Räumen interessieren uns nicht.
-        if raum not in stunde["raeume"]:
-            continue
-
-        # Gibt es schon einen Block, und ist die Pause bis zu dieser Stunde kurz?
-        if bloecke and stunde["beginn"] - bloecke[-1]["ende"] <= max_pause:
-            # Ja -> den letzten Block bis zum Ende dieser Stunde verlängern.
-            # (max, falls sich Stunden überschneiden)
-            bloecke[-1]["ende"] = max(bloecke[-1]["ende"], stunde["ende"])
-        else:
-            # Nein -> einen neuen Block anfangen.
-            bloecke.append({"beginn": stunde["beginn"], "ende": stunde["ende"]})
-
-    return bloecke
-
-
-# ---------------------------------------------------------------------------
-# 4. + 5. Zeitpunkte für die Automatisierung
-# ---------------------------------------------------------------------------
-def naechster_beginn(bloecke, jetzt):
-    """Beginn des nächsten Blocks, der noch NICHT angefangen hat (oder None)."""
-    for block in bloecke:
-        if block["beginn"] > jetzt:
-            return block["beginn"]
-    return None  # heute/diese Woche kein Unterricht mehr in dem Raum
-
-
-def naechstes_ende(bloecke, jetzt):
-    """Ende des Blocks, der gerade läuft – sonst Ende des nächsten Blocks.
-
-    Trick: Der erste Block, dessen Ende noch in der Zukunft liegt, ist
-    entweder der laufende Block oder (wenn gerade keiner läuft) der nächste.
-    """
-    for block in bloecke:
-        if block["ende"] > jetzt:
-            return block["ende"]
-    return None
-
-
-# ---------------------------------------------------------------------------
-# Zum Ausprobieren im Terminal (ohne Home Assistant):
+# Zum Ausprobieren im Terminal (ohne Home Assistant).
+# Im Hauptordner des Repositorys ausführen:
 #
 #   pip install requests
-#   python webuntis.py nessa.webuntis.com meine-schule benutzername
+#   python -m custom_components.webuntis_stundenplan.webuntis nessa.webuntis.com meine-schule benutzername
+#
+# Warum "python -m ..." und nicht "python webuntis.py"? Im selben Ordner liegt
+# unsere Datei calendar.py. Python hat aber auch ein eingebautes Modul namens
+# "calendar", das requests im Hintergrund benutzt. Startet man das Skript
+# direkt aus diesem Ordner, würde Python versehentlich UNSERE calendar.py laden.
 #
 # Das Passwort wird verdeckt abgefragt.
 # ---------------------------------------------------------------------------
@@ -257,7 +211,7 @@ if __name__ == "__main__":
     import sys
 
     if len(sys.argv) != 4:
-        print("Aufruf: python webuntis.py SERVER SCHULE BENUTZER")
+        print("Aufruf: python -m custom_components.webuntis_stundenplan.webuntis SERVER SCHULE BENUTZER")
         sys.exit(1)
 
     server, schule, benutzer = sys.argv[1:]
@@ -271,5 +225,5 @@ if __name__ == "__main__":
     for stunde in stunden:
         print(
             f"{stunde['beginn']:%a %d.%m. %H:%M}-{stunde['ende']:%H:%M}  "
-            f"{stunde['fach']:<8}  Raum {', '.join(stunde['raeume'])}"
+            f"Raum {stunde['raum']:<6}  {stunde['fach']}"
         )
