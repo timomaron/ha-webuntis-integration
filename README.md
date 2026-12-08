@@ -8,8 +8,9 @@ eines Raums steuern, regelst du in einer Automatisierung.
 Entstanden im MINT-Projektkurs *Zukunftsingenieur:innen*
 (Projekt: automatische Heizungssteuerung eines Klassenraums).
 
-> Ältere Versionen: Branch [`sensoren`](../../tree/sensoren) (Zeitstempel-Sensoren pro Raum)
-> und Branch [`erweitert`](../../tree/erweitert) (Einrichtungsmenü, Ferien-Sensor usw.).
+> Ältere Versionen: Branch [`yaml`](../../tree/yaml) (Einrichtung über configuration.yaml),
+> [`sensoren`](../../tree/sensoren) (Zeitstempel-Sensoren pro Raum) und
+> [`erweitert`](../../tree/erweitert) (Optionsmenü, Ferien-Sensor usw.).
 
 ## Was du bekommst
 
@@ -27,13 +28,15 @@ WebUntis oder das Internet nicht erreichbar, bleiben die alten Termine stehen.
 
 ## So funktioniert der Code
 
-Es gibt nur zwei wichtige Dateien in `custom_components/webuntis_stundenplan/`:
+Die Dateien in `custom_components/webuntis_stundenplan/`:
 
 | Datei | Aufgabe |
 |---|---|
-| `webuntis.py` | Holt den Stundenplan von WebUntis (normales Python, ohne Home Assistant) |
+| `config_flow.py` | Einrichtungsfenster in der Oberfläche, prüft die Angaben mit einem Testabruf |
+| `__init__.py` | Startet und stoppt die Integration |
 | `calendar.py` | Gibt die Stunden als Kalender an Home Assistant |
-| `__init__.py` | Bleibt leer, muss aber existieren |
+| `webuntis.py` | Holt den Stundenplan von WebUntis (normales Python, ohne Home Assistant) |
+| `translations/` | Texte des Einrichtungsfensters (deutsch und englisch) |
 | `manifest.json` | Steckbrief der Integration (Name, Version) |
 
 ```
@@ -50,25 +53,35 @@ Jede Zeile im Code ist kommentiert.
 
 ## Installation
 
-1. HACS → ⋮ → **Benutzerdefinierte Repositories** →
-   `https://github.com/timomaron/ha-webuntis-integration`, Kategorie **Integration**.
-   Danach herunterladen. Alternativ den Ordner `custom_components/webuntis_stundenplan`
-   von Hand nach `/config/custom_components/` kopieren.
-2. Das Passwort in die `secrets.yaml` schreiben:
-   ```yaml
-   webuntis_passwort: "dein-passwort"
+1. **Herunterladen:** Über HACS bzw. den Marketplace (seit Home Assistant 2026.11)
+   das Repository `https://github.com/timomaron/ha-webuntis-integration` als
+   benutzerdefiniertes Repository vom Typ **Integration** hinzufügen und
+   **WebUntis Stundenplan** herunterladen.
+
+   Alternativ ohne HACS im Terminal:
+   ```bash
+   cd /tmp
+   wget -O webuntis.tar.gz https://github.com/timomaron/ha-webuntis-integration/archive/refs/heads/main.tar.gz
+   tar xzf webuntis.tar.gz
+   rm -rf /config/custom_components/webuntis_stundenplan
+   cp -r ha-webuntis-integration-main/custom_components/webuntis_stundenplan /config/custom_components/
    ```
-3. In die `configuration.yaml` eintragen:
-   ```yaml
-   calendar:
-     - platform: webuntis_stundenplan
-       server: nessa.webuntis.com      # aus der WebUntis-Login-Adresse
-       schule: meine-schule            # steht in der Login-Adresse hinter school=
-       benutzer: timo
-       passwort: !secret webuntis_passwort
-       # name: WebUntis Stundenplan    # optional, bestimmt die Entitäts-ID
-   ```
-4. Home Assistant neu starten.
+2. Home Assistant **neu starten**.
+3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → WebUntis Stundenplan**.
+4. Im Fenster eintragen:
+   - **Server**, z. B. `thh-gym-waltrop.webuntis.com`. Die ganze Adresse aus dem Browser geht auch.
+   - **Schule**, also der Login-Name der Schule.
+   - **Benutzername** und **Passwort** wie bei der WebUntis-Anmeldung.
+
+   Server und Schule findest du in WebUntis unter **Profil → Freigaben →
+   Untis Mobile → Anzeigen**.
+
+Beim Absenden wird sofort ein Testabruf gemacht. Stimmt etwas nicht, steht
+die Fehlermeldung direkt im Fenster (z. B. „Benutzername oder Passwort ist falsch“).
+
+> **Umstieg von der YAML-Version:** Vorher den `calendar:`-Block mit
+> `platform: webuntis_stundenplan` aus der `configuration.yaml` und die Zeile
+> `webuntis_passwort` aus der `secrets.yaml` löschen.
 
 ## Automatisierung: Raum 327 heizen
 

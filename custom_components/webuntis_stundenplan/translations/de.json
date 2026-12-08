@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "WebUntis-Konto",
+        "description": "Melde dich mit deinem WebUntis-Konto an. Server und Schule findest du in WebUntis unter Profil → Freigaben → Untis Mobile → Anzeigen.",
+        "data": {
+          "server": "Server",
+          "schule": "Schule",
+          "benutzer": "Benutzername",
+          "passwort": "Passwort"
+        },
+        "data_description": {
+          "server": "Zum Beispiel thh-gym-waltrop.webuntis.com",
+          "schule": "Der Login-Name der Schule"
+        }
+      }
+    },
+    "error": {
+      "falsche_schule": "Diese Schule gibt es auf dem Server nicht. Prüfe den Schulnamen.",
+      "falsches_passwort": "Benutzername oder Passwort ist falsch.",
+      "keine_verbindung": "WebUntis ist nicht erreichbar. Stimmt der Server?",
+      "unbekannt": "Unerwarteter Fehler. Siehe Protokoll."
+    },
+    "abort": {
+      "already_configured": "Dieses Konto ist bereits eingerichtet."
+    }
+  }
+}

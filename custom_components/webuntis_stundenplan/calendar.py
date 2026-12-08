@@ -11,27 +11,13 @@ Jede Unterrichtsstunde wird ein Termin:
 Was mit dem Kalender passiert (z. B. Heizung steuern), entscheidest du
 in einer Automatisierung (siehe README).
 
-Eingerichtet wird der Kalender in der configuration.yaml:
-
-    calendar:
-      - platform: webuntis_stundenplan
-        server: nessa.webuntis.com
-        schule: meine-schule
-        benutzer: timo
-        passwort: !secret webuntis_passwort
+Die Zugangsdaten kommen aus dem Einrichtungsfenster (config_flow.py).
 """
 
 from datetime import date, timedelta
 import logging
 
-import voluptuous as vol  # prüft, ob die Angaben in der YAML-Datei stimmen
-
-from homeassistant.components.calendar import (
-    PLATFORM_SCHEMA,
-    CalendarEntity,
-    CalendarEvent,
-)
-import homeassistant.helpers.config_validation as cv
+from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.util import dt as dt_util
 
 from .webuntis import WebUntis  # unsere eigene Datei webuntis.py
@@ -46,43 +32,34 @@ SCAN_INTERVAL = timedelta(minutes=15)
 # Wie viele Tage im Voraus wir den Stundenplan laden.
 TAGE_IM_VORAUS = 7
 
-# Diese Angaben müssen bzw. dürfen in der configuration.yaml stehen.
-# vol.Required = Pflicht, vol.Optional = freiwillig (mit Standardwert).
-PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend(
-    {
-        vol.Required("server"): cv.string,
-        vol.Required("schule"): cv.string,
-        vol.Required("benutzer"): cv.string,
-        vol.Required("passwort"): cv.string,
-        vol.Optional("name", default="WebUntis Stundenplan"): cv.string,
-    }
-)
 
+async def async_setup_entry(hass, entry, async_add_entities):
+    """Wird beim Start aufgerufen (von __init__.py weitergeleitet).
 
-def setup_platform(hass, config, add_entities, discovery_info=None):
-    """Wird von Home Assistant beim Start EINMAL aufgerufen.
-
-    'config' enthält die Angaben aus der configuration.yaml.
-    Mit 'add_entities' melden wir unseren Kalender bei Home Assistant an.
+    'entry.data' enthält die Angaben aus dem Einrichtungsfenster.
+    Mit 'async_add_entities' melden wir unseren Kalender bei Home Assistant an.
     """
+    daten = entry.data
     webuntis = WebUntis(
-        config["server"], config["schule"], config["benutzer"], config["passwort"]
+        daten["server"], daten["schule"], daten["benutzer"], daten["passwort"]
     )
-    kalender = StundenplanKalender(webuntis, config["name"], config["benutzer"])
+    kalender = StundenplanKalender(webuntis, entry.entry_id)
 
-    # True = sofort einmal update() aufrufen, damit der Kalender gleich Termine hat
-    add_entities([kalender], True)
+    # update_before_add=True: sofort einmal update() aufrufen,
+    # damit der Kalender gleich Termine hat
+    async_add_entities([kalender], update_before_add=True)
 
 
 class StundenplanKalender(CalendarEntity):
     """Der Kalender. Er merkt sich die Termine und gibt sie Home Assistant."""
 
-    def __init__(self, webuntis, name, benutzer):
+    def __init__(self, webuntis, eintrag_id):
         self.webuntis = webuntis
         self.termine = []  # Liste von CalendarEvent, wird in update() gefüllt
-        self._attr_name = name  # -> Entität heißt z. B. calendar.webuntis_stundenplan
+        # Name des Kalenders -> Entität heißt calendar.webuntis_stundenplan
+        self._attr_name = "WebUntis Stundenplan"
         # Eindeutige ID: Damit kannst du den Kalender in der Oberfläche umbenennen.
-        self._attr_unique_id = f"webuntis_stundenplan_{benutzer}"
+        self._attr_unique_id = eintrag_id
 
     def update(self):
         """Holt den Stundenplan von WebUntis.

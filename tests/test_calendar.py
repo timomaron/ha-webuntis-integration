@@ -14,15 +14,23 @@ STUNDEN = [
     {"beginn": uhr(8, 45), "ende": uhr(9, 30), "fach": "Physik", "raum": "327"},
     {"beginn": uhr(9, 50), "ende": uhr(10, 35), "fach": "Mathe", "raum": "3270"},
 ]
-KONFIGURATION = {
-    "calendar": [{
-        "platform": "webuntis_stundenplan",
-        "server": "nessa.webuntis.com",
-        "schule": "meine-schule",
-        "benutzer": "timo",
-        "passwort": "geheim",
-    }]
+DATEN = {
+    "server": "nessa.webuntis.com",
+    "schule": "meine-schule",
+    "benutzer": "timo",
+    "passwort": "geheim",
 }
+
+
+async def einrichten(hass):
+    """Wie nach dem Einrichtungsfenster: gespeicherten Eintrag anlegen und starten."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    eintrag = MockConfigEntry(domain="webuntis_stundenplan", data=DATEN)
+    eintrag.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(eintrag.entry_id)
+    await hass.async_block_till_done()
+    return eintrag
 HOLEN = "custom_components.webuntis_stundenplan.webuntis.WebUntis.stunden_holen"
 KALENDER = "calendar.webuntis_stundenplan"
 
@@ -40,8 +48,7 @@ async def test_kalender(hass, freezer):
     freezer.move_to("2026-12-07 07:30:00+01:00")
 
     with patch(HOLEN, return_value=STUNDEN):
-        assert await async_setup_component(hass, "calendar", KONFIGURATION)
-        await hass.async_block_till_done()
+        await einrichten(hass)
 
     zustand = hass.states.get(KALENDER)
     assert zustand.state == "off"                    # 7:30 noch kein Unterricht
@@ -98,8 +105,7 @@ async def test_alte_termine_bleiben_bei_fehler(hass, freezer):
     await hass.config.async_set_time_zone("Europe/Berlin")
     freezer.move_to("2026-12-07 07:30:00+01:00")
     with patch(HOLEN, return_value=STUNDEN):
-        assert await async_setup_component(hass, "calendar", KONFIGURATION)
-        await hass.async_block_till_done()
+        await einrichten(hass)
 
     with patch(HOLEN, side_effect=ConnectionError("kein Internet")) as holen:
         freezer.move_to("2026-12-07 07:50:00+01:00")
@@ -129,7 +135,7 @@ async def test_ganze_automatisierung(hass, freezer):
     befehle = async_mock_service(hass, "climate", "set_temperature")
 
     with patch(HOLEN, return_value=STUNDEN):
-        assert await async_setup_component(hass, "calendar", KONFIGURATION)
+        await einrichten(hass)
         assert await async_setup_component(
             hass, "automation", {"automation": [automatisierung]})
         await hass.async_block_till_done()

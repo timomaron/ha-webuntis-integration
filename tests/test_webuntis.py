@@ -66,5 +66,6 @@ def test_fehler_von_webuntis():
             WebUntis("s", "s", "timo", "falsch").stunden_holen(uhr(0, 0).date(), uhr(0, 0).date())
         except Exception as fehler:
             assert "bad credentials" in str(fehler)
+            assert fehler.code == -8504
         else:
             raise AssertionError("Fehler wurde nicht gemeldet")

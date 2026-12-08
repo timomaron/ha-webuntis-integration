@@ -21,7 +21,17 @@ ZEITZONE = ZoneInfo("Europe/Berlin")
 
 
 class WebUntisFehler(Exception):
-    """Eigener Fehlertyp, z. B. für "Passwort falsch"."""
+    """Eigener Fehlertyp für Fehlermeldungen von WebUntis.
+
+    Neben dem Text merken wir uns den Fehlercode von WebUntis. Daran erkennt
+    das Einrichtungsfenster (config_flow.py), WAS falsch ist:
+        -8500 = Schulname falsch
+        -8504 = Benutzername oder Passwort falsch
+    """
+
+    def __init__(self, nachricht, code=None):
+        super().__init__(nachricht)  # Text wie bei einer normalen Exception
+        self.code = code
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +75,10 @@ class WebUntis:
 
         # Hat WebUntis einen Fehler gemeldet? (z. B. falsches Passwort)
         if "error" in daten:
-            raise WebUntisFehler(daten["error"].get("message", "unbekannter Fehler"))
+            fehler = daten["error"]
+            raise WebUntisFehler(
+                fehler.get("message", "unbekannter Fehler"), fehler.get("code")
+            )
 
         return daten["result"]
 
