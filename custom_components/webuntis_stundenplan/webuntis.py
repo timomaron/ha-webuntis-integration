@@ -6,6 +6,7 @@ Python. Dadurch kannst du sie auch alleine im Terminal ausprobieren
 (siehe ganz unten: "Zum Ausprobieren im Terminal").
 
 Inhalt:
+  0. schulen_suchen()     -> findet Server und Login-Namen einer Schule
   1. Klasse WebUntis      -> spricht mit dem WebUntis-Server
   2. datum_als_zahl()     -> macht aus einem Datum die Zahl 20261207
   3. zeit_umrechnen()     -> macht aus 20261207 und 755 eine echte Uhrzeit
@@ -32,6 +33,56 @@ class WebUntisFehler(Exception):
     def __init__(self, nachricht, code=None):
         super().__init__(nachricht)  # Text wie bei einer normalen Exception
         self.code = code
+
+
+# ---------------------------------------------------------------------------
+# 0. Schule suchen
+# ---------------------------------------------------------------------------
+# Jede Schule liegt bei WebUntis auf einem bestimmten Server (z. B.
+# "nessa.webuntis.com") und hat einen internen Login-Namen. Beides muss man
+# nicht selbst herausfinden: WebUntis hat eine öffentliche Schulsuche, die
+# auch die Untis-App benutzt. Man schickt einen Suchtext wie "Waltrop" und
+# bekommt alle passenden Schulen mit Server und Login-Namen zurück.
+SCHULSUCHE_URL = "https://schoolsearch.webuntis.com/schoolquery2"
+
+
+def schulen_suchen(suchtext):
+    """Sucht Schulen bei WebUntis.
+
+    Gibt eine Liste zurück, z. B.:
+        [{"name": "Theodor-Heuss-Gymnasium", "adresse": "45731 Waltrop, ...",
+          "server": "nessa.webuntis.com", "schule": "thg-waltrop"}, ...]
+
+    Bei zu vielen Treffern meldet WebUntis einen Fehler (WebUntisFehler),
+    dann muss der Suchtext genauer sein.
+    """
+    nachricht = {
+        "id": "1",
+        "method": "searchSchool",
+        "params": [{"search": suchtext}],
+        "jsonrpc": "2.0",
+    }
+    antwort = requests.post(SCHULSUCHE_URL, json=nachricht, timeout=30)
+    antwort.raise_for_status()
+    daten = antwort.json()
+
+    if "error" in daten:
+        fehler = daten["error"]
+        raise WebUntisFehler(
+            fehler.get("message", "unbekannter Fehler"), fehler.get("code")
+        )
+
+    schulen = []
+    for schule in daten["result"]["schools"]:
+        schulen.append(
+            {
+                "name": schule.get("displayName", ""),
+                "adresse": schule.get("address", ""),
+                "server": schule["server"],      # z. B. "nessa.webuntis.com"
+                "schule": schule["loginName"],   # interner Login-Name der Schule
+            }
+        )
+    return schulen
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +261,11 @@ def zeit_umrechnen(datum, uhrzeit):
 # Im Hauptordner des Repositorys ausführen:
 #
 #   pip install requests
-#   python -m custom_components.webuntis_stundenplan.webuntis nessa.webuntis.com meine-schule benutzername
+#   python -m custom_components.webuntis_stundenplan.webuntis suche Waltrop
+#   python -m custom_components.webuntis_stundenplan.webuntis SERVER SCHULE BENUTZER
+#
+# Der erste Befehl sucht die Schule und zeigt Server und Login-Namen an.
+# Der zweite zeigt mit diesen Angaben deinen Stundenplan.
 #
 # Warum "python -m ..." und nicht "python webuntis.py"? Im selben Ordner liegt
 # unsere Datei calendar.py. Python hat aber auch ein eingebautes Modul namens
@@ -223,8 +278,16 @@ if __name__ == "__main__":
     import getpass
     import sys
 
+    # Schule suchen:  python -m ...webuntis suche Waltrop
+    if len(sys.argv) >= 3 and sys.argv[1] == "suche":
+        for schule in schulen_suchen(" ".join(sys.argv[2:])):
+            print(f"{schule['name']} ({schule['adresse']})")
+            print(f"    server: {schule['server']}   schule: {schule['schule']}")
+        sys.exit(0)
+
     if len(sys.argv) != 4:
-        print("Aufruf: python -m custom_components.webuntis_stundenplan.webuntis SERVER SCHULE BENUTZER")
+        print("Schule suchen:      python -m custom_components.webuntis_stundenplan.webuntis suche SUCHTEXT")
+        print("Stundenplan testen: python -m custom_components.webuntis_stundenplan.webuntis SERVER SCHULE BENUTZER")
         sys.exit(1)
 
     server, schule, benutzer = sys.argv[1:]

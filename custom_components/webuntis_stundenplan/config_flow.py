@@ -2,16 +2,20 @@
 config_flow.py – Das Einrichtungsfenster in der Home-Assistant-Oberfläche.
 
 Wenn du unter "Einstellungen -> Geräte & Dienste -> Integration hinzufügen"
-auf "WebUntis Stundenplan" tippst, erscheint ein Fenster mit vier Feldern:
+auf "WebUntis Stundenplan" tippst, läuft die Einrichtung in zwei Schritten:
 
-    Server, Schule, Benutzername, Passwort
+  Schritt 1 ("user"):     Schule suchen, z. B. "Waltrop"
+  Schritt 2 ("anmelden"): Schule aus der Trefferliste auswählen,
+                          Benutzername und Passwort eingeben
 
-Nach dem Absenden prüfen wir die Angaben mit einem echten Testabruf bei
-WebUntis. Klappt der, speichert Home Assistant die Angaben ("Config Entry")
-und startet die Integration (siehe __init__.py). Klappt er nicht, zeigen wir
-eine Fehlermeldung im Fenster an.
+Den Server und den internen Login-Namen der Schule muss man NICHT kennen.
+Beides liefert die WebUntis-Schulsuche (siehe schulen_suchen() in webuntis.py).
 
-Die Texte im Fenster (Überschrift, Feldnamen, Fehlermeldungen) stehen nicht
+Nach Schritt 2 prüfen wir die Angaben mit einem echten Testabruf. Klappt
+der, speichert Home Assistant die Angaben ("Config Entry") und startet die
+Integration (siehe __init__.py). Sonst zeigen wir eine Fehlermeldung an.
+
+Die Texte im Fenster (Überschriften, Feldnamen, Fehlermeldungen) stehen nicht
 hier, sondern in translations/de.json und translations/en.json.
 """
 
@@ -22,29 +26,19 @@ import voluptuous as vol  # beschreibt, welche Felder das Fenster hat
 
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
 )
 
-from .webuntis import WebUntis, WebUntisFehler
+from .webuntis import WebUntis, WebUntisFehler, schulen_suchen
 
 # Der Name unserer Integration. Muss genau so heißen wie in manifest.json.
 DOMAIN = "webuntis_stundenplan"
-
-# Die Felder im Einrichtungsfenster.
-# vol.Required = Pflichtfeld. "str" = normales Textfeld.
-# Beim Passwort nehmen wir ein Passwortfeld, das die Eingabe als ••• zeigt.
-FELDER = vol.Schema(
-    {
-        vol.Required("server"): str,
-        vol.Required("schule"): str,
-        vol.Required("benutzer"): str,
-        vol.Required("passwort"): TextSelector(
-            TextSelectorConfig(type=TextSelectorType.PASSWORD)
-        ),
-    }
-)
 
 
 class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -56,28 +50,74 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1  # Version des gespeicherten Formats (für spätere Änderungen)
 
+    def __init__(self):
+        # Hier merken wir uns die Treffer aus Schritt 1 für Schritt 2.
+        self.schulen = []
+
+    # -----------------------------------------------------------------------
+    # Schritt 1: Schule suchen
+    # -----------------------------------------------------------------------
     async def async_step_user(self, eingabe=None):
         """Wird aufgerufen, wenn das Fenster geöffnet UND wenn es abgeschickt wird.
 
-        - Beim Öffnen ist 'eingabe' None -> wir zeigen nur das leere Fenster.
-        - Beim Abschicken enthält 'eingabe' die Felder, z. B.
-          {"server": "...", "schule": "...", "benutzer": "...", "passwort": "..."}
+        - Beim Öffnen ist 'eingabe' None -> wir zeigen nur das leere Suchfeld.
+        - Beim Abschicken enthält 'eingabe' z. B. {"suche": "Waltrop"}.
 
         'async' bedeutet: Diese Funktion läuft in der Hauptschleife von Home
         Assistant und darf NICHT lange blockieren (sonst hängt die Oberfläche).
         """
-        fehler = {}  # Fehlermeldungen für das Fenster, z. B. {"base": "falsches_passwort"}
+        fehler = {}  # Fehlermeldungen für das Fenster, z. B. {"base": "keine_schule"}
 
         if eingabe is not None:
-            # --- Eingaben aufräumen ---
-            # Falls jemand "https://thh-gym-waltrop.webuntis.com/today" einfügt,
-            # behalten wir nur "thh-gym-waltrop.webuntis.com".
-            server = eingabe["server"].strip().replace("https://", "").split("/")[0]
-            schule = eingabe["schule"].strip()
+            try:
+                # schulen_suchen() benutzt requests und WARTET auf das Internet.
+                # In einer async-Funktion dürfen wir nicht warten. Deshalb
+                # schicken wir den Aufruf in einen Hintergrund-Thread und warten
+                # mit "await" auf das Ergebnis. So bleibt Home Assistant bedienbar.
+                self.schulen = await self.hass.async_add_executor_job(
+                    schulen_suchen, eingabe["suche"].strip()
+                )
+            except WebUntisFehler:
+                # Meist: zu viele Treffer -> Suchtext genauer machen
+                fehler["base"] = "zu_viele_schulen"
+            except requests.RequestException:
+                fehler["base"] = "keine_verbindung"
+            else:
+                if not self.schulen:
+                    fehler["base"] = "keine_schule"
+                else:
+                    # Treffer gefunden -> weiter zu Schritt 2
+                    return await self.async_step_anmelden()
+
+        # Fenster anzeigen: ein Textfeld "suche". Nach einem Fehler steht der
+        # alte Suchtext schon drin, damit man ihn nur verbessern muss.
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required("suche"): str}), eingabe
+            ),
+            errors=fehler,
+        )
+
+    # -----------------------------------------------------------------------
+    # Schritt 2: Schule auswählen und anmelden
+    # -----------------------------------------------------------------------
+    async def async_step_anmelden(self, eingabe=None):
+        """Zeigt die gefundenen Schulen zur Auswahl plus Benutzername/Passwort.
+
+        Wird zweimal aufgerufen: einmal direkt aus Schritt 1 (eingabe ist
+        None, wir zeigen das Fenster) und einmal beim Abschicken.
+        """
+        fehler = {}
+
+        if eingabe is not None:
+            # In der Auswahlliste steht als Wert die Nummer der Schule in
+            # self.schulen ("0", "1", ...). Damit holen wir die ganze Schule.
+            schule = self.schulen[int(eingabe["schule"])]
             benutzer = eingabe["benutzer"].strip()
             daten = {
-                "server": server,
-                "schule": schule,
+                "server": schule["server"],
+                "schule": schule["schule"],
                 "benutzer": benutzer,
                 "passwort": eingabe["passwort"],
             }
@@ -85,7 +125,9 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
             # --- Doppelte Einrichtung verhindern ---
             # Jedes Konto bekommt eine eindeutige ID. Gibt es die schon,
             # bricht Home Assistant mit "bereits eingerichtet" ab.
-            await self.async_set_unique_id(f"{server}_{schule}_{benutzer}".lower())
+            await self.async_set_unique_id(
+                f"{daten['server']}_{daten['schule']}_{benutzer}".lower()
+            )
             self._abort_if_unique_id_configured()
 
             # --- Testabruf bei WebUntis ---
@@ -94,16 +136,33 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
             # Kein Fehler? -> Angaben speichern, Einrichtung fertig.
             if not fehler:
                 return self.async_create_entry(
-                    title=f"{benutzer} ({schule})",  # so heißt der Eintrag in der Liste
-                    data=daten,                      # das wird gespeichert
+                    title=f"{benutzer} ({schule['name']})",  # Name in der Liste
+                    data=daten,                              # das wird gespeichert
                 )
 
-        # Fenster anzeigen: beim ersten Öffnen leer, nach einem Fehler mit
-        # Fehlermeldung und den bisherigen Eingaben (damit man nicht alles
-        # neu tippen muss).
+        # Auswahlliste bauen: Wert = Nummer, Text = Name und Adresse der Schule
+        auswahl = [
+            SelectOptionDict(value=str(nummer), label=f"{s['name']} – {s['adresse']}")
+            for nummer, s in enumerate(self.schulen)
+        ]
+        felder = vol.Schema(
+            {
+                # Dropdown mit den Schulen, die erste ist vorausgewählt
+                vol.Required("schule", default="0"): SelectSelector(
+                    SelectSelectorConfig(
+                        options=auswahl, mode=SelectSelectorMode.DROPDOWN
+                    )
+                ),
+                vol.Required("benutzer"): str,
+                # Passwortfeld: die Eingabe wird als ••• angezeigt
+                vol.Required("passwort"): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
+            }
+        )
         return self.async_show_form(
-            step_id="user",
-            data_schema=self.add_suggested_values_to_schema(FELDER, eingabe),
+            step_id="anmelden",
+            data_schema=self.add_suggested_values_to_schema(felder, eingabe),
             errors=fehler,
         )
 
@@ -118,22 +177,17 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         heute = date.today()
         try:
-            # stunden_holen() benutzt requests und WARTET auf das Internet.
-            # In einer async-Funktion dürfen wir nicht warten. Deshalb schicken
-            # wir den Aufruf in einen Hintergrund-Thread und warten mit "await"
-            # auf das Ergebnis. So bleibt Home Assistant währenddessen bedienbar.
+            # Wie oben: Internet-Abruf im Hintergrund-Thread
             await self.hass.async_add_executor_job(
                 webuntis.stunden_holen, heute, heute
             )
         except WebUntisFehler as fehler:
             # WebUntis hat geantwortet, aber mit einer Fehlermeldung
-            if fehler.code == -8500:
-                return {"base": "falsche_schule"}
             if fehler.code == -8504:
                 return {"base": "falsches_passwort"}
             return {"base": "unbekannt"}
         except requests.RequestException:
-            # Keine Antwort: falscher Server, kein Internet, Zeitüberschreitung
+            # Keine Antwort: kein Internet, Zeitüberschreitung
             return {"base": "keine_verbindung"}
         except Exception:
             # Alles andere, z. B. ein Elternkonto ohne eigenen Stundenplan

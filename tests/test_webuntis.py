@@ -69,3 +69,22 @@ def test_fehler_von_webuntis():
             assert fehler.code == -8504
         else:
             raise AssertionError("Fehler wurde nicht gemeldet")
+
+
+def test_schulen_suchen():
+    """Schulsuche mit simulierter Antwort im Format von schoolsearch.webuntis.com."""
+    from custom_components.webuntis_stundenplan.webuntis import schulen_suchen
+
+    antwort = MagicMock()
+    antwort.json.return_value = {"result": {"schools": [{
+        "displayName": "Testgymnasium", "address": "12345 Musterstadt",
+        "server": "nessa.webuntis.com", "loginName": "test-gym",
+        "serverUrl": "https://nessa.webuntis.com/WebUntis/?school=test-gym",
+    }]}}
+    with patch("requests.post", return_value=antwort) as post:
+        schulen = schulen_suchen("Musterstadt")
+
+    assert post.call_args.kwargs["json"]["method"] == "searchSchool"
+    assert post.call_args.kwargs["json"]["params"] == [{"search": "Musterstadt"}]
+    assert schulen == [{"name": "Testgymnasium", "adresse": "12345 Musterstadt",
+                        "server": "nessa.webuntis.com", "schule": "test-gym"}]

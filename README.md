@@ -32,10 +32,10 @@ The files in `custom_components/webuntis_stundenplan/`:
 
 | File | Purpose |
 |---|---|
-| `config_flow.py` | Setup dialog in the UI; checks the details with a test request |
+| `config_flow.py` | Setup dialog in the UI: search school, sign in, check with a test request |
 | `__init__.py` | Starts and stops the integration |
 | `calendar.py` | Provides the lessons to Home Assistant as a calendar |
-| `webuntis.py` | Fetches the timetable from WebUntis (plain Python, no Home Assistant) |
+| `webuntis.py` | Searches the school and fetches the timetable from WebUntis (plain Python, no Home Assistant) |
 | `translations/` | Texts of the setup dialog (German and English) |
 | `manifest.json` | Basic information about the integration (name, version) |
 
@@ -67,14 +67,12 @@ Every line of the code is commented (in German).
    ```
 2. **Restart** Home Assistant.
 3. **Settings → Devices & services → Add integration → WebUntis Stundenplan**.
-4. Fill in the dialog:
-   - **Server**, e.g. `thh-gym-waltrop.webuntis.com`. Pasting the full address from the browser also works.
-   - **School**, i.e. the school's login name.
-   - **Username** and **password**, the same as for the WebUntis login.
+4. **Find your school:** type its name or town, e.g. `Waltrop`.
+5. **Sign in:** pick your school from the list and enter your WebUntis
+   **username** and **password** (the same as on the WebUntis website).
 
-   You can find the server and school in WebUntis under **Profile → Sharing →
-   Untis Mobile → Show**.
-
+You don't need to know the server or the school's internal login name.
+WebUntis's public school search (the one the Untis app uses) provides both.
 When you submit, a test request is made right away. If something is wrong,
 the error is shown directly in the dialog (e.g. "Username or password is wrong").
 
@@ -139,7 +137,10 @@ In the root folder of the repository:
 
 ```bash
 pip install requests
-python -m custom_components.webuntis_stundenplan.webuntis nessa.webuntis.com my-school my-username
+# 1. Find your school -> shows server and login name
+python -m custom_components.webuntis_stundenplan.webuntis suche Waltrop
+# 2. Show your timetable with these details
+python -m custom_components.webuntis_stundenplan.webuntis SERVER SCHOOL USERNAME
 ```
 
 The password is asked for without being shown, then your lessons for the next

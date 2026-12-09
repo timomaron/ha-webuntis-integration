@@ -2,24 +2,27 @@
   "config": {
     "step": {
       "user": {
-        "title": "WebUntis account",
-        "description": "Sign in with your WebUntis account. You can find the server and school in WebUntis under Profile → Sharing → Untis Mobile → Show.",
+        "title": "Find your school",
+        "description": "Enter the name or town of your school, for example \"Waltrop\".",
         "data": {
-          "server": "Server",
+          "suche": "School"
+        }
+      },
+      "anmelden": {
+        "title": "Sign in",
+        "description": "Select your school and sign in with your WebUntis account.",
+        "data": {
           "schule": "School",
           "benutzer": "Username",
           "passwort": "Password"
-        },
-        "data_description": {
-          "server": "For example thh-gym-waltrop.webuntis.com",
-          "schule": "The school's login name"
         }
       }
     },
     "error": {
-      "falsche_schule": "This school does not exist on the server. Check the school name.",
+      "keine_schule": "No school found. Try a different search term.",
+      "zu_viele_schulen": "Too many results. Please be more specific, e.g. add the town.",
       "falsches_passwort": "Username or password is wrong.",
-      "keine_verbindung": "Cannot reach WebUntis. Is the server correct?",
+      "keine_verbindung": "Cannot reach WebUntis.",
       "unbekannt": "Unexpected error. See the log."
     },
     "abort": {
