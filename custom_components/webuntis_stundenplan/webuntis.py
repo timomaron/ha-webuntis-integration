@@ -132,21 +132,16 @@ def stunden_holen(daten, von, bis):
         # Entfallene Stunden überspringen – da muss nicht geheizt werden.
         if periode.get("code") == "cancelled":
             continue
-
-        fach = "Unterricht"
-        if periode.get("su"):
-            fach = periode["su"][0]["longname"]  # erstes Fach
-
-        raum = ""
-        if periode.get("ro"):
-            raum = periode["ro"][0]["name"]  # erster Raum
+          
+        fach = periode["su"][0]["longname"]  # erstes Fach
+        raum = periode["ro"][0]["name"]  # erster Raum
 
         stunden.append(
             {
                 "beginn": zeitpunkt(periode["date"], periode["startTime"]),
                 "ende": zeitpunkt(periode["date"], periode["endTime"]),
                 "fach": fach,
-                "raum": raum,
+                "raum": raum
             }
         )
 
