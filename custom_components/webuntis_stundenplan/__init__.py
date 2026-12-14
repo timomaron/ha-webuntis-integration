@@ -19,16 +19,16 @@ from homeassistant.const import Platform
 PLATFORMS = [Platform.CALENDAR]
 
 
-async def async_setup_entry(hass, entry):
+async def async_setup_entry(ha, entry):
     """Startet die Integration für einen Eintrag (= ein WebUntis-Konto).
 
     'entry.data' enthält die Angaben aus dem Einrichtungsfenster.
     Wir geben den Eintrag einfach an calendar.py weiter.
     """
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await ha.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True  # True = Start hat geklappt
 
 
-async def async_unload_entry(hass, entry):
+async def async_unload_entry(ha, entry):
     """Stoppt die Integration, z. B. wenn du den Eintrag löschst."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    return await ha.config_entries.async_unload_platforms(entry, PLATFORMS)
