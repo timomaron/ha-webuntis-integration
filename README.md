@@ -29,8 +29,10 @@ your automations.
 ## Requirements
 
 - Home Assistant
-- A personal WebUntis account (the username and password you use on the
-  WebUntis website)
+- A personal WebUntis account of a student or teacher (the username and
+  password you use on the WebUntis website)
+- The correct time zone in Home Assistant (**Settings → System → General**).
+  Lesson times are read in this time zone.
 
 ## Installation
 
@@ -187,7 +189,7 @@ message says what WebUntis should do (`method`) and with which details
 | `anfrage()` | Sends one message to WebUntis and returns the result. All other functions use it |
 | `schulen_suchen()` | Finds a school's server and internal name by its name or town |
 | `stunden_holen()` | Signs in, fetches the timetable, signs out, and returns a simple list of lessons. Cancelled lessons are skipped |
-| `zeitpunkt()` | Turns WebUntis numbers like `20261214` and `755` into a real time (14 Dec 2026, 07:55) |
+| `zeitpunkt()` | Turns WebUntis numbers like `20261214` and `755` into a real time (14 Dec 2026, 07:55). `calendar.py` adds Home Assistant's time zone |
 
 ### `calendar.py`
 
@@ -211,6 +213,7 @@ The code is commented line by line in German.
 
 - Accounts that can only sign in via school SSO or two-factor
   authentication are not supported by the WebUntis interface.
+- Parent accounts don't work, because they have no timetable of their own.
 - If a lesson has several rooms, only the first one is used.
 - Changes in WebUntis appear in Home Assistant after up to 15 minutes.
 

@@ -7,7 +7,7 @@ Jede Unterrichtsstunde wird ein Termin:
     Beginn / Ende:     07:55 - 08:40
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 import logging
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
@@ -42,7 +42,7 @@ class StundenplanKalender(CalendarEntity):
 
     def update(self):
         """Holt den Stundenplan von heute bis in 7 Tagen (alle 15 Minuten)."""
-        heute = date.today()
+        heute = dt_util.now().date()
         try:
             stunden = stunden_holen(self.daten, heute, heute + timedelta(days=7))
         except Exception as fehler:
@@ -51,13 +51,17 @@ class StundenplanKalender(CalendarEntity):
             _LOGGER.warning("WebUntis-Abruf fehlgeschlagen: %s", fehler)
             return
 
+        # WebUntis liefert Uhrzeiten ohne Zeitzone. Wir nehmen die Zeitzone,
+        # die in Home Assistant eingestellt ist (z. B. Europe/Berlin).
+        zeitzone = dt_util.get_default_time_zone()
+
         # Jede Stunde in einen Termin von Home Assistant umwandeln
         neue_termine = []
         for stunde in stunden:
             neue_termine.append(
                 CalendarEvent(
-                    start=stunde["beginn"],
-                    end=stunde["ende"],
+                    start=stunde["beginn"].replace(tzinfo=zeitzone),
+                    end=stunde["ende"].replace(tzinfo=zeitzone),
                     summary=stunde["fach"],
                     location=stunde["raum"],
                 )

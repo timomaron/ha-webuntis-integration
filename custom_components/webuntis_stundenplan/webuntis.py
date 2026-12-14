@@ -15,13 +15,8 @@ Die anderen Dateien benutzen nur zwei Funktionen:
 """
 
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import requests  # Bibliothek für Internet-Anfragen (ist in Home Assistant dabei)
-
-# Alle Uhrzeiten aus WebUntis sind deutsche Ortszeit.
-ZEITZONE = ZoneInfo("Europe/Berlin")
-
 
 def anfrage(adresse, methode, parameter, sitzung=""):
     """Schickt EINE Nachricht an WebUntis und gibt das Ergebnis zurück.
@@ -163,9 +158,12 @@ def zeitpunkt(datum, uhrzeit):
     """Macht aus WebUntis-Zahlen eine echte Uhrzeit.
 
     Beispiel: 20261214 und 755  ->  14.12.2026, 07:55 Uhr
+
+    Die Zeitzone fehlt hier noch. Die ergänzt calendar.py aus den
+    Einstellungen von Home Assistant.
     """
     # Beide Zahlen zu einem Text zusammenkleben: "202612140755"
     # ":04" füllt die Uhrzeit vorne mit Nullen auf 4 Stellen auf (755 -> 0755).
     text = f"{datum}{uhrzeit:04}"
     # Den Text lesen: Jahr, Monat, Tag, Stunde, Minute
-    return datetime.strptime(text, "%Y%m%d%H%M").replace(tzinfo=ZEITZONE)
+    return datetime.strptime(text, "%Y%m%d%H%M")
