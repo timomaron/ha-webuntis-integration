@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Find your school",
-        "description": "Enter the name or town of your school, for example \"Waltrop\".",
+        "description": "Enter the name or town of your school.",
         "data": {
           "search": "School"
         }
@@ -19,8 +19,8 @@
       }
     },
     "error": {
-      "no_school": "No school found. Try a different search term.",
-      "too_many_schools": "Too many results. Please be more specific, e.g. add the town.",
+      "no_school": "No school found.",
+      "too_many_schools": "Too many results. Please be more specific.",
       "invalid_auth": "Username or password is wrong.",
       "cannot_connect": "Cannot reach WebUntis.",
       "unknown": "Unexpected error. See the log."
