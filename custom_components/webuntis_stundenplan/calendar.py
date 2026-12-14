@@ -11,7 +11,7 @@ from datetime import timedelta
 import logging
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt
 
 from .webuntis import stunden_holen
 
@@ -42,7 +42,7 @@ class StundenplanKalender(CalendarEntity):
 
     def update(self):
         """Holt den Stundenplan von heute bis in 7 Tagen (alle 15 Minuten)."""
-        heute = dt_util.now().date()
+        heute = dt.now().date()
         try:
             stunden = stunden_holen(self.daten, heute, heute + timedelta(days=7))
         except Exception as fehler:
@@ -53,7 +53,7 @@ class StundenplanKalender(CalendarEntity):
 
         # WebUntis liefert Uhrzeiten ohne Zeitzone. Wir nehmen die Zeitzone,
         # die in Home Assistant eingestellt ist (z. B. Europe/Berlin).
-        zeitzone = dt_util.get_default_time_zone()
+        zeitzone = dt.get_default_time_zone()
 
         # Jede Stunde in einen Termin von Home Assistant umwandeln
         neue_termine = []
@@ -75,7 +75,7 @@ class StundenplanKalender(CalendarEntity):
         Daraus macht Home Assistant den Zustand: "on" während einer Stunde,
         sonst "off".
         """
-        jetzt = dt_util.now()
+        jetzt = dt.now()
         for termin in self.termine:
             if termin.end > jetzt:  # erster Termin, der noch nicht vorbei ist
                 return termin
