@@ -18,6 +18,7 @@ from datetime import datetime
 
 import requests  # Bibliothek für Internet-Anfragen (ist in Home Assistant dabei)
 
+
 def anfrage(adresse, methode, parameter, sitzung=""):
     """Schickt EINE Nachricht an WebUntis und gibt das Ergebnis zurück.
 
