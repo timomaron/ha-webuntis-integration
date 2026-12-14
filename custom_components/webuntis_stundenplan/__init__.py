@@ -2,7 +2,7 @@
 WebUntis Stundenplan – eine einfache Home-Assistant-Integration.
 
 Aufbau:
-  * config_flow.py -> Einrichtungsfenster (Server, Schule, Benutzer, Passwort)
+  * config_flow.py -> Einrichtungsfenster (Schule suchen, Benutzer, Passwort)
   * __init__.py    -> diese Datei: startet und stoppt die Integration
   * calendar.py    -> Stundenplan als Kalender an Home Assistant geben
   * webuntis.py    -> Stundenplan von WebUntis holen

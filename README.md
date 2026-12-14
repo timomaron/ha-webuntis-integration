@@ -76,10 +76,6 @@ WebUntis's public school search (the one the Untis app uses) provides both.
 When you submit, a test request is made right away. If something is wrong,
 the error is shown directly in the dialog (e.g. "Username or password is wrong").
 
-> **Switching from the YAML version:** First delete the `calendar:` block with
-> `platform: webuntis_stundenplan` from `configuration.yaml` and the
-> `webuntis_passwort` line from `secrets.yaml`.
-
 ## Automation: heating room 327
 
 Every minute, the automation checks whether there is a lesson in room 327
@@ -145,15 +141,6 @@ python -m custom_components.webuntis_stundenplan.webuntis SERVER SCHOOL USERNAME
 
 The password is asked for without being shown, then your lessons for the next
 7 days are printed.
-
-## Tests
-
-```bash
-pip install -r requirements_test.txt
-pytest
-```
-
-The tests simulate WebUntis, so no real account is needed.
 
 > Accounts that can only sign in via school SSO or two-factor authentication
 > are not supported by the WebUntis interface.
