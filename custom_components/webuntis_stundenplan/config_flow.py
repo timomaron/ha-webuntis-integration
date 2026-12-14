@@ -4,9 +4,9 @@ config_flow.py – Das Einrichtungsfenster in der Home-Assistant-Oberfläche.
 Wenn du unter "Einstellungen -> Geräte & Dienste -> Integration hinzufügen"
 auf "WebUntis Stundenplan" tippst, läuft die Einrichtung in zwei Schritten:
 
-  Schritt 1 ("user"):     Schule suchen, z. B. "Waltrop"
-  Schritt 2 ("anmelden"): Schule aus der Trefferliste auswählen,
-                          Benutzername und Passwort eingeben
+  Schritt 1 ("user"):  Schule suchen, z. B. "Waltrop"
+  Schritt 2 ("login"): Schule aus der Trefferliste auswählen,
+                       Benutzername und Passwort eingeben
 
 Den Server und den internen Login-Namen der Schule muss man NICHT kennen.
 Beides liefert die WebUntis-Schulsuche (siehe schulen_suchen() in webuntis.py).
@@ -61,12 +61,12 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
         """Wird aufgerufen, wenn das Fenster geöffnet UND wenn es abgeschickt wird.
 
         - Beim Öffnen ist 'eingabe' None -> wir zeigen nur das leere Suchfeld.
-        - Beim Abschicken enthält 'eingabe' z. B. {"suche": "Waltrop"}.
+        - Beim Abschicken enthält 'eingabe' z. B. {"search": "Waltrop"}.
 
         'async' bedeutet: Diese Funktion läuft in der Hauptschleife von Home
         Assistant und darf NICHT lange blockieren (sonst hängt die Oberfläche).
         """
-        fehler = {}  # Fehlermeldungen für das Fenster, z. B. {"base": "keine_schule"}
+        fehler = {}  # Fehlermeldungen für das Fenster, z. B. {"base": "no_school"}
 
         if eingabe is not None:
             try:
@@ -75,26 +75,26 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
                 # schicken wir den Aufruf in einen Hintergrund-Thread und warten
                 # mit "await" auf das Ergebnis. So bleibt Home Assistant bedienbar.
                 self.schulen = await self.hass.async_add_executor_job(
-                    schulen_suchen, eingabe["suche"].strip()
+                    schulen_suchen, eingabe["search"].strip()
                 )
             except WebUntisFehler:
                 # Meist: zu viele Treffer -> Suchtext genauer machen
-                fehler["base"] = "zu_viele_schulen"
+                fehler["base"] = "too_many_schools"
             except requests.RequestException:
-                fehler["base"] = "keine_verbindung"
+                fehler["base"] = "cannot_connect"
             else:
                 if not self.schulen:
-                    fehler["base"] = "keine_schule"
+                    fehler["base"] = "no_school"
                 else:
                     # Treffer gefunden -> weiter zu Schritt 2
-                    return await self.async_step_anmelden()
+                    return await self.async_step_login()
 
-        # Fenster anzeigen: ein Textfeld "suche". Nach einem Fehler steht der
+        # Fenster anzeigen: ein Textfeld "search". Nach einem Fehler steht der
         # alte Suchtext schon drin, damit man ihn nur verbessern muss.
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema({vol.Required("suche"): str}), eingabe
+                vol.Schema({vol.Required("search"): str}), eingabe
             ),
             errors=fehler,
         )
@@ -102,7 +102,7 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
     # -----------------------------------------------------------------------
     # Schritt 2: Schule auswählen und anmelden
     # -----------------------------------------------------------------------
-    async def async_step_anmelden(self, eingabe=None):
+    async def async_step_login(self, eingabe=None):
         """Zeigt die gefundenen Schulen zur Auswahl plus Benutzername/Passwort.
 
         Wird zweimal aufgerufen: einmal direkt aus Schritt 1 (eingabe ist
@@ -113,13 +113,13 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
         if eingabe is not None:
             # In der Auswahlliste steht als Wert die Nummer der Schule in
             # self.schulen ("0", "1", ...). Damit holen wir die ganze Schule.
-            schule = self.schulen[int(eingabe["schule"])]
-            benutzer = eingabe["benutzer"].strip()
+            schule = self.schulen[int(eingabe["school"])]
+            benutzer = eingabe["username"].strip()
             daten = {
                 "server": schule["server"],
                 "schule": schule["schule"],
                 "benutzer": benutzer,
-                "passwort": eingabe["passwort"],
+                "passwort": eingabe["password"],
             }
 
             # --- Doppelte Einrichtung verhindern ---
@@ -148,20 +148,20 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
         felder = vol.Schema(
             {
                 # Dropdown mit den Schulen, die erste ist vorausgewählt
-                vol.Required("schule", default="0"): SelectSelector(
+                vol.Required("school", default="0"): SelectSelector(
                     SelectSelectorConfig(
                         options=auswahl, mode=SelectSelectorMode.DROPDOWN
                     )
                 ),
-                vol.Required("benutzer"): str,
+                vol.Required("username"): str,
                 # Passwortfeld: die Eingabe wird als ••• angezeigt
-                vol.Required("passwort"): TextSelector(
+                vol.Required("password"): TextSelector(
                     TextSelectorConfig(type=TextSelectorType.PASSWORD)
                 ),
             }
         )
         return self.async_show_form(
-            step_id="anmelden",
+            step_id="login",
             data_schema=self.add_suggested_values_to_schema(felder, eingabe),
             errors=fehler,
         )
@@ -170,7 +170,7 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
         """Meldet sich testweise bei WebUntis an und holt den heutigen Stundenplan.
 
         Gibt ein leeres Dictionary zurück, wenn alles stimmt, sonst z. B.
-        {"base": "falsches_passwort"}. Der Text dazu steht in translations/en.json.
+        {"base": "invalid_auth"}. Der Text dazu steht in translations/en.json.
         """
         webuntis = WebUntis(
             daten["server"], daten["schule"], daten["benutzer"], daten["passwort"]
@@ -184,12 +184,12 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
         except WebUntisFehler as fehler:
             # WebUntis hat geantwortet, aber mit einer Fehlermeldung
             if fehler.code == -8504:
-                return {"base": "falsches_passwort"}
-            return {"base": "unbekannt"}
+                return {"base": "invalid_auth"}
+            return {"base": "unknown"}
         except requests.RequestException:
             # Keine Antwort: kein Internet, Zeitüberschreitung
-            return {"base": "keine_verbindung"}
+            return {"base": "cannot_connect"}
         except Exception:
             # Alles andere, z. B. ein Elternkonto ohne eigenen Stundenplan
-            return {"base": "unbekannt"}
+            return {"base": "unknown"}
         return {}

@@ -5,25 +5,25 @@
         "title": "Find your school",
         "description": "Enter the name or town of your school, for example \"Waltrop\".",
         "data": {
-          "suche": "School"
+          "search": "School"
         }
       },
-      "anmelden": {
+      "login": {
         "title": "Sign in",
         "description": "Select your school and sign in with your WebUntis account.",
         "data": {
-          "schule": "School",
-          "benutzer": "Username",
-          "passwort": "Password"
+          "school": "School",
+          "username": "Username",
+          "password": "Password"
         }
       }
     },
     "error": {
-      "keine_schule": "No school found. Try a different search term.",
-      "zu_viele_schulen": "Too many results. Please be more specific, e.g. add the town.",
-      "falsches_passwort": "Username or password is wrong.",
-      "keine_verbindung": "Cannot reach WebUntis.",
-      "unbekannt": "Unexpected error. See the log."
+      "no_school": "No school found. Try a different search term.",
+      "too_many_schools": "Too many results. Please be more specific, e.g. add the town.",
+      "invalid_auth": "Username or password is wrong.",
+      "cannot_connect": "Cannot reach WebUntis.",
+      "unknown": "Unexpected error. See the log."
     },
     "abort": {
       "already_configured": "This account is already configured."
