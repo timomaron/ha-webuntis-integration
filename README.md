@@ -1,159 +1,124 @@
 # WebUntis timetable for Home Assistant
 
-A **simple** Home Assistant integration. It reads your own WebUntis timetable
-and provides it in Home Assistant **as a calendar**. That is all it does.
-What happens with the calendar, for example controlling the heating of a
-room, is up to your automations.
+Shows **your own WebUntis timetable** as a **calendar** in Home Assistant.
+You can then use the calendar in automations, for example to heat a
+classroom only when there is a lesson in it.
 
-Created in the STEM project course *Zukunftsingenieur:innen*
-(project: automatic heating control for a classroom).
+The integration only provides the calendar. What you do with it is up to
+your automations.
 
-> Older versions: branch [`yaml`](../../tree/yaml) (setup via configuration.yaml),
-> [`sensoren`](../../tree/sensoren) (timestamp sensors per room) and
-> [`erweitert`](../../tree/erweitert) (options menu, holiday sensor, etc.).
+**Contents:** [Features](#features) · [Requirements](#requirements) ·
+[Installation](#installation) · [Setup](#setup) ·
+[Using the calendar](#using-the-calendar) ·
+[Example: heating a room](#example-heating-a-room) ·
+[How it works](#how-it-works) · [Limitations](#limitations)
 
-## What you get
+---
 
-A calendar `calendar.webuntis_stundenplan`. Every lesson is an event:
+## Features
+
+- One calendar, `calendar.webuntis_stundenplan`, with every lesson of
+  today and the next 7 days
+- Cancelled lessons are left out
+- Updates every 15 minutes
+- Keeps the last known lessons if WebUntis or the internet is unreachable
+- Setup in the Home Assistant UI: just search for your school, no server
+  address needed
+- Fetches only what is needed: times, subject and room (no teachers)
+
+## Requirements
+
+- Home Assistant
+- A personal WebUntis account (the username and password you use on the
+  WebUntis website)
+
+## Installation
+
+### Option A: HACS / Marketplace (recommended)
+
+Since Home Assistant 2026.11, HACS is part of the built-in **Marketplace**.
+
+1. Open HACS or the Marketplace and add this repository as a
+   **custom repository** of type **Integration**:
+   `https://github.com/timomaron/ha-webuntis-integration`
+2. Download **WebUntis Stundenplan**.
+3. **Restart** Home Assistant.
+
+### Option B: Manually
+
+In the Home Assistant terminal:
+
+```bash
+cd /tmp
+wget -O webuntis.tar.gz https://github.com/timomaron/ha-webuntis-integration/archive/refs/heads/main.tar.gz
+tar xzf webuntis.tar.gz
+rm -rf /config/custom_components/webuntis_stundenplan
+cp -r ha-webuntis-integration-main/custom_components/webuntis_stundenplan /config/custom_components/
+```
+
+Then **restart** Home Assistant.
+
+To **update**, repeat the steps of your option.
+
+## Setup
+
+1. Go to **Settings → Devices & services → Add integration** and choose
+   **WebUntis Stundenplan**.
+2. **Find your school:** enter its name or town.
+3. **Sign in:** pick your school from the list and enter your WebUntis
+   username and password.
+
+A test request checks your details right away. If something is wrong, you
+see the error in the dialog.
+
+You don't need to know your school's server. WebUntis's public school
+search (the same one the Untis app uses) finds it for you.
+
+## Using the calendar
+
+Every lesson is one event in `calendar.webuntis_stundenplan`:
 
 | Field | Content | Example |
 |---|---|---|
 | Title (`summary`) | Subject | `Physik` |
-| Location (`location`) | Room (the first one if there are several) | `327` |
+| Location (`location`) | Room (the first one if a lesson has several) | `327` |
 | Start / end | Time of the lesson | `07:55` – `08:40` |
 
-Cancelled lessons are left out entirely. The integration loads today and the
-next 7 days and checks for changes every 15 minutes. If WebUntis or the
-internet is unreachable, the previous events are kept.
+The calendar's **state** is `on` during a lesson and `off` otherwise.
 
-## How the code works
+In automations, use the action `calendar.get_events` to get the lessons of
+a period, e.g. the next 15 minutes. Lessons already in progress are
+included.
 
-### Overview
+## Example: heating a room
 
-The integration has one job: **fetch the timetable and hand it to Home
-Assistant as a calendar.** All heating logic lives in a Home Assistant
-automation, not in the integration.
+This automation checks **every minute** whether there is a lesson in a
+room within the next 15 minutes. If so, the thermostat is set to the
+comfort temperature, otherwise to the eco temperature.
 
-```
- WebUntis                webuntis.py              calendar.py             Automation
-(school server)        (fetches data)         (provides calendar)       (controls heating)
-     |                       |                        |                        |
-     |  <- every 15 min ---  |  <-- update() -------- |                        |
-     |  -- timetable ----->  |  --- list of --------> |                        |
-     |                       |      lessons           |  <- every minute ----- |
-     |                       |                        |  --- next 15 min ----> |
-     |                       |                        |                 room 327? 20 °C : 14 °C
-```
+Because it looks 15 minutes ahead, you get two things for free:
 
-### The files
+- **Pre-heating:** heating starts 15 minutes before the lesson.
+- **Short breaks:** if the next lesson starts within 15 minutes, the
+  temperature is not lowered in between.
 
-All files are in `custom_components/webuntis_stundenplan/`:
-
-| File | Purpose |
-|---|---|
-| `webuntis.py` | Talks to WebUntis: finds the school and fetches the timetable. Plain Python, nothing to do with Home Assistant |
-| `calendar.py` | Turns the lessons into calendar events in Home Assistant |
-| `config_flow.py` | Setup dialog in the UI: search school, sign in, test request |
-| `__init__.py` | Starts and stops the integration |
-| `translations/en.json` | Texts of the setup dialog |
-| `manifest.json` | Basic information: name, version |
-
-### `webuntis.py`: talking to WebUntis
-
-WebUntis is used like this: you send a small JSON message to a web address.
-It says what WebUntis should do (`method`) and with which details (`params`).
-WebUntis answers with `result`, or with `error` if something went wrong.
-
-| Function | What it does |
-|---|---|
-| `anfrage()` | Sends **one** message to WebUntis and returns the result. Raises an error if WebUntis reports one. All other functions use it |
-| `schulen_suchen()` | Uses WebUntis's public school search: from a name like `Waltrop` it gets the school's **server** and **internal login name**, which are needed to sign in |
-| `stunden_holen()` | The main function, in four steps (below) |
-| `zeitpunkt()` | Turns WebUntis numbers like `20261214` and `755` into a real time: 14 Dec 2026, 07:55 |
-
-`stunden_holen()` step by step:
-
-1. **Sign in** (`authenticate`) with username and password. WebUntis returns a
-   session number, which is sent along with every further request, and your
-   person number.
-2. **Fetch the timetable** (`getTimetable`) for your person number and the
-   requested days. Only room and subject names are requested, no teachers
-   (data minimisation).
-3. **Sign out** (`logout`).
-4. **Simplify** the answer: skip cancelled lessons, take the subject and the
-   room, convert the times and sort by start time.
-
-Result: a list like
-`[{"beginn": 07:55, "ende": 08:40, "fach": "Physik", "raum": "327"}, ...]`
-
-### `calendar.py`: the calendar in Home Assistant
-
-The class `StundenplanKalender` is based on Home Assistant's `CalendarEntity`,
-so the calendar view, the on/off state and the action `calendar.get_events`
-work automatically. It stores the events in `self.termine` and fills in three
-parts:
-
-| Part | When it runs | What it does |
-|---|---|---|
-| `update()` | At start and every 15 minutes | Calls `stunden_holen()` for today and the next 7 days and turns each lesson into an event. **If it fails, the old events are kept**, so the heating keeps working |
-| `event` | Whenever Home Assistant needs the state | Returns the current or next lesson. State `on` during a lesson, otherwise `off` |
-| `async_get_events()` | When the automation calls `calendar.get_events` | Returns all events that overlap with the requested period, including lessons already in progress |
-
-Only `update()` talks to WebUntis. The other two only read the stored events,
-so they are fast.
-
-### Why 7 days and every 15 minutes?
-
-- **15 minutes:** timetable changes reach Home Assistant quickly enough
-  without asking WebUntis too often.
-- **7 days:** it costs the same single request as one day, and if WebUntis is
-  unreachable for a while, the calendar still has the coming lessons.
-
-Every line of the code is commented (in German).
-
-## Installation
-
-1. **Download:** In HACS or the Marketplace (since Home Assistant 2026.11),
-   add `https://github.com/timomaron/ha-webuntis-integration` as a custom
-   repository of type **Integration** and download **WebUntis Stundenplan**.
-
-   Alternatively, without HACS, in the terminal:
-   ```bash
-   cd /tmp
-   wget -O webuntis.tar.gz https://github.com/timomaron/ha-webuntis-integration/archive/refs/heads/main.tar.gz
-   tar xzf webuntis.tar.gz
-   rm -rf /config/custom_components/webuntis_stundenplan
-   cp -r ha-webuntis-integration-main/custom_components/webuntis_stundenplan /config/custom_components/
-   ```
-2. **Restart** Home Assistant.
-3. **Settings → Devices & services → Add integration → WebUntis Stundenplan**.
-4. **Find your school:** type its name or town, e.g. `Waltrop`.
-5. **Sign in:** pick your school from the list and enter your WebUntis
-   **username** and **password** (the same as on the WebUntis website).
-
-You don't need to know the server or the school's internal login name.
-WebUntis's public school search (the one the Untis app uses) provides both.
-When you submit, a test request is made right away. If something is wrong,
-the error is shown directly in the dialog (e.g. "Username or password is wrong").
-
-## Automation: heating room 327
-
-Every minute, the automation checks whether there is a lesson in room 327
-within the next 15 minutes (lessons already in progress included). This
-gives you two things automatically:
-
-- **Pre-heating:** heating starts 15 minutes before a lesson begins.
-- **Bridging breaks:** for breaks shorter than 15 minutes the next lesson is
-  already in view, so the temperature is not lowered.
+**Change the four values under `variables`** to match your room and
+thermostat. Then add the automation in **Settings → Automations → Create
+automation → ⋮ → Edit in YAML**.
 
 ```yaml
-alias: Room 327 heating control
+alias: Room heating by timetable
 mode: single
+variables:
+  room: "327"                          # room name as shown in WebUntis
+  thermostat: climate.trv_1_raum_327   # your thermostat
+  comfort: 20                          # °C during lessons
+  eco: 14                              # °C otherwise
 triggers:
   - trigger: time_pattern
     minutes: /1
 actions:
-  # 1. Get all events in the next 15 minutes (lessons in progress included)
+  # 1. Get all lessons in the next 15 minutes
   - action: calendar.get_events
     target:
       entity_id: calendar.webuntis_stundenplan
@@ -162,30 +127,96 @@ actions:
         minutes: 15
     response_variable: agenda
 
-  # 2. Target temperature: lesson in 327 -> 20 °C, otherwise 14 °C
-  #    '^327([^0-9]|$)' = location starts with 327, followed by a non-digit
-  #    or the end of the text (so 3270 does not match). Also works for "327, 328".
+  # 2. Is one of them in our room? Then comfort, otherwise eco.
+  #    The pattern matches the room name exactly, so "327" does not
+  #    also match "3270".
   - variables:
-      events: "{{ agenda['calendar.webuntis_stundenplan'].events }}"
-      events_327: "{{ events | selectattr('location', 'search', '^327([^0-9]|$)') | list }}"
-      target_temp: "{{ 20 if events_327 else 14 }}"
+      lessons: "{{ agenda['calendar.webuntis_stundenplan'].events }}"
+      in_room: "{{ lessons | selectattr('location', 'search', '^' ~ room ~ '([^0-9]|$)') | list }}"
+      target_temp: "{{ comfort if in_room else eco }}"
 
-  # 3. Only continue if something would change (saves the thermostat's battery)
+  # 3. Only continue if something changes (saves the thermostat's battery)
   - condition: template
     value_template: >
-      {{ state_attr('climate.trv_1_raum_327', 'temperature') | float(0) != target_temp | float
-         or not is_state('climate.trv_1_raum_327', 'heat') }}
+      {{ state_attr(thermostat, 'temperature') | float(0) != target_temp | float
+         or not is_state(thermostat, 'heat') }}
 
   # 4. Set the thermostat
   - action: climate.set_temperature
     target:
-      entity_id: climate.trv_1_raum_327
+      entity_id: "{{ thermostat }}"
     data:
       temperature: "{{ target_temp }}"
       hvac_mode: heat
 ```
 
-More rooms: copy the automation and replace `327` and the thermostat.
+**More rooms:** copy the automation and change the values.
 
-> Accounts that can only sign in via school SSO or two-factor authentication
-> are not supported by the WebUntis interface.
+## How it works
+
+```
+ WebUntis           webuntis.py           calendar.py            Automation
+    |                    |                     |                      |
+    | <-- every 15 min - | <--- update() ----- |                      |
+    | --- timetable ---> | --- lessons ------> |                      |
+    |                    |                     | <-- every minute --- |
+    |                    |                     | --- next 15 min ---> |
+    |                    |                     |               lesson in room?
+    |                    |                     |               comfort : eco
+```
+
+The files are in `custom_components/webuntis_stundenplan/`:
+
+| File | Purpose |
+|---|---|
+| `webuntis.py` | Talks to WebUntis: finds the school, signs in, fetches the timetable, signs out. Plain Python, independent of Home Assistant |
+| `calendar.py` | Turns the lessons into calendar events in Home Assistant |
+| `config_flow.py` | The setup dialog |
+| `__init__.py` | Starts and stops the integration |
+| `translations/en.json` | Texts of the setup dialog |
+| `manifest.json` | Name and version of the integration |
+
+### `webuntis.py`
+
+WebUntis is used by sending a small JSON message to a web address. The
+message says what WebUntis should do (`method`) and with which details
+(`params`). WebUntis answers with `result`, or with `error`.
+
+| Function | What it does |
+|---|---|
+| `anfrage()` | Sends one message to WebUntis and returns the result. All other functions use it |
+| `schulen_suchen()` | Finds a school's server and internal name by its name or town |
+| `stunden_holen()` | Signs in, fetches the timetable, signs out, and returns a simple list of lessons. Cancelled lessons are skipped |
+| `zeitpunkt()` | Turns WebUntis numbers like `20261214` and `755` into a real time (14 Dec 2026, 07:55) |
+
+### `calendar.py`
+
+The calendar stores the lessons and fills in three parts:
+
+| Part | When it runs | What it does |
+|---|---|---|
+| `update()` | At start and every 15 minutes | Fetches today and the next 7 days from WebUntis. If that fails, the old lessons are kept |
+| `event` | When Home Assistant needs the state | Returns the current or next lesson (`on` / `off`) |
+| `async_get_events()` | When `calendar.get_events` is called | Returns the lessons in the requested period |
+
+Only `update()` talks to WebUntis. The other two only read the stored
+lessons, so they are fast.
+
+**Why 7 days?** It costs the same single request as one day. If WebUntis is
+unreachable for a while, the calendar still knows the coming lessons.
+
+The code is commented line by line in German.
+
+## Limitations
+
+- Accounts that can only sign in via school SSO or two-factor
+  authentication are not supported by the WebUntis interface.
+- If a lesson has several rooms, only the first one is used.
+- Changes in WebUntis appear in Home Assistant after up to 15 minutes.
+
+---
+
+Created in the STEM project course *Zukunftsingenieur:innen* (project:
+automatic heating control for a classroom). Earlier versions are kept in
+the branches [`yaml`](../../tree/yaml), [`sensoren`](../../tree/sensoren)
+and [`erweitert`](../../tree/erweitert).
