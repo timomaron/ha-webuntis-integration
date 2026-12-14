@@ -16,7 +16,7 @@ der, speichert Home Assistant die Angaben ("Config Entry") und startet die
 Integration (siehe __init__.py). Sonst zeigen wir eine Fehlermeldung an.
 
 Die Texte im Fenster (Überschriften, Feldnamen, Fehlermeldungen) stehen nicht
-hier, sondern in translations/de.json und translations/en.json.
+hier, sondern in translations/en.json.
 """
 
 from datetime import date
@@ -170,7 +170,7 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
         """Meldet sich testweise bei WebUntis an und holt den heutigen Stundenplan.
 
         Gibt ein leeres Dictionary zurück, wenn alles stimmt, sonst z. B.
-        {"base": "falsches_passwort"}. Der Text dazu steht in translations/de.json.
+        {"base": "falsches_passwort"}. Der Text dazu steht in translations/en.json.
         """
         webuntis = WebUntis(
             daten["server"], daten["schule"], daten["benutzer"], daten["passwort"]

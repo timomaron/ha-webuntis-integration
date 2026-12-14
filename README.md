@@ -36,7 +36,7 @@ The files in `custom_components/webuntis_stundenplan/`:
 | `__init__.py` | Starts and stops the integration |
 | `calendar.py` | Provides the lessons to Home Assistant as a calendar |
 | `webuntis.py` | Searches the school and fetches the timetable from WebUntis (plain Python, no Home Assistant) |
-| `translations/` | Texts of the setup dialog (German and English) |
+| `translations/` | Texts of the setup dialog (English) |
 | `manifest.json` | Basic information about the integration (name, version) |
 
 ```
