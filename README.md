@@ -175,7 +175,7 @@ The files are in `custom_components/webuntis_stundenplan/`:
 | `calendar.py` | Turns the lessons into calendar events in Home Assistant |
 | `config_flow.py` | The setup dialog |
 | `__init__.py` | Starts and stops the integration |
-| `translations/en.json` | Texts of the setup dialog |
+| `translations/` | Texts of the setup dialog in English (`en.json`) and German (`de.json`) |
 | `manifest.json` | Name and version of the integration |
 
 ### `webuntis.py`

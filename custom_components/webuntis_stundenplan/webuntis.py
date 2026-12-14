@@ -132,9 +132,11 @@ def stunden_holen(daten, von, bis):
         # Entfallene Stunden überspringen – da muss nicht geheizt werden.
         if periode.get("code") == "cancelled":
             continue
-          
-        fach = periode["su"][0]["longname"]  # erstes Fach
-        raum = periode["ro"][0]["name"]  # erster Raum
+
+        # Erstes Fach und erster Raum. Fehlt etwas (z. B. bei einer Klausur
+        # ohne Raum), nehmen wir den Ersatzwert hinter "or".
+        fach = (periode.get("su") or [{"longname": "Unterricht"}])[0]["longname"]
+        raum = (periode.get("ro") or [{"name": ""}])[0]["name"]
 
         stunden.append(
             {

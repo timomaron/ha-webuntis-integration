@@ -1,0 +1,31 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Schule suchen",
+        "description": "Gib den Namen oder Ort deiner Schule ein.",
+        "data": {
+          "search": "Schule"
+        }
+      },
+      "login": {
+        "title": "Anmelden",
+        "description": "Wähle deine Schule aus und melde dich mit deinem WebUntis-Konto an.",
+        "data": {
+          "school": "Schule",
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
+      }
+    },
+    "error": {
+      "no_school": "Keine Schule gefunden.",
+      "too_many_schools": "Zu viele Treffer. Bitte genauer suchen.",
+      "invalid_auth": "Anmeldung fehlgeschlagen. Prüfe Benutzername und Passwort.",
+      "cannot_connect": "WebUntis ist nicht erreichbar."
+    },
+    "abort": {
+      "already_configured": "Dieses Konto ist bereits eingerichtet."
+    }
+  }
+}
