@@ -33,7 +33,7 @@ SCAN_INTERVAL = timedelta(minutes=15)
 TAGE_IM_VORAUS = 7
 
 
-async def async_setup_entry(hass, entry, async_add_entities):
+async def async_setup_entry(homeassistant, entry, async_add_entities):
     """Wird beim Start aufgerufen (von __init__.py weitergeleitet).
 
     'entry.data' enthält die Angaben aus dem Einrichtungsfenster.
@@ -105,7 +105,7 @@ class StundenplanKalender(CalendarEntity):
                 return termin
         return None
 
-    async def async_get_events(self, hass, start_date, end_date):
+    async def async_get_events(self, homeassistant, start_date, end_date):
         """Alle Termine in einem Zeitraum.
 
         Wird z. B. von der Aktion calendar.get_events in deiner Automatisierung

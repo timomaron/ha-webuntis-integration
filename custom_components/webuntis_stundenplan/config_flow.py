@@ -74,6 +74,8 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
                 # In einer async-Funktion dürfen wir nicht warten. Deshalb
                 # schicken wir den Aufruf in einen Hintergrund-Thread und warten
                 # mit "await" auf das Ergebnis. So bleibt Home Assistant bedienbar.
+                # self.hass ist von Home Assistant vorgegeben und darf nicht
+                # umbenannt werden (anders als die Parameter in den anderen Dateien).
                 self.schulen = await self.hass.async_add_executor_job(
                     schulen_suchen, eingabe["search"].strip()
                 )
