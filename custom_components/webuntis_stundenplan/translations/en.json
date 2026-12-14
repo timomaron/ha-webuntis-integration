@@ -21,9 +21,8 @@
     "error": {
       "no_school": "No school found.",
       "too_many_schools": "Too many results. Please be more specific.",
-      "invalid_auth": "Username or password is wrong.",
-      "cannot_connect": "Cannot reach WebUntis.",
-      "unknown": "Unexpected error. See the log."
+      "invalid_auth": "Sign-in failed. Check your username and password.",
+      "cannot_connect": "Cannot reach WebUntis."
     },
     "abort": {
       "already_configured": "This account is already configured."

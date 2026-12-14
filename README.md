@@ -19,7 +19,7 @@ A calendar `calendar.webuntis_stundenplan`. Every lesson is an event:
 | Field | Content | Example |
 |---|---|---|
 | Title (`summary`) | Subject | `Physik` |
-| Location (`location`) | Room | `327` |
+| Location (`location`) | Room (the first one if there are several) | `327` |
 | Start / end | Time of the lesson | `07:55` – `08:40` |
 
 Cancelled lessons are left out entirely. The integration loads today and the
@@ -28,26 +28,86 @@ internet is unreachable, the previous events are kept.
 
 ## How the code works
 
-The files in `custom_components/webuntis_stundenplan/`:
+### Overview
+
+The integration has one job: **fetch the timetable and hand it to Home
+Assistant as a calendar.** All heating logic lives in a Home Assistant
+automation, not in the integration.
+
+```
+ WebUntis                webuntis.py              calendar.py             Automation
+(school server)        (fetches data)         (provides calendar)       (controls heating)
+     |                       |                        |                        |
+     |  <- every 15 min ---  |  <-- update() -------- |                        |
+     |  -- timetable ----->  |  --- list of --------> |                        |
+     |                       |      lessons           |  <- every minute ----- |
+     |                       |                        |  --- next 15 min ----> |
+     |                       |                        |                 room 327? 20 °C : 14 °C
+```
+
+### The files
+
+All files are in `custom_components/webuntis_stundenplan/`:
 
 | File | Purpose |
 |---|---|
-| `config_flow.py` | Setup dialog in the UI: search school, sign in, check with a test request |
+| `webuntis.py` | Talks to WebUntis: finds the school and fetches the timetable. Plain Python, nothing to do with Home Assistant |
+| `calendar.py` | Turns the lessons into calendar events in Home Assistant |
+| `config_flow.py` | Setup dialog in the UI: search school, sign in, test request |
 | `__init__.py` | Starts and stops the integration |
-| `calendar.py` | Provides the lessons to Home Assistant as a calendar |
-| `webuntis.py` | Searches the school and fetches the timetable from WebUntis (plain Python, no Home Assistant) |
-| `translations/` | Texts of the setup dialog (English) |
-| `manifest.json` | Basic information about the integration (name, version) |
+| `translations/en.json` | Texts of the setup dialog |
+| `manifest.json` | Basic information: name, version |
 
-```
-WebUntis --(every 15 min)--> webuntis.py: stunden_holen()
-                                  |  list of lessons
-                                  v
-                             calendar.py: update()  -> events (CalendarEvent)
-                                  |
-                                  v
-Automation --(every min)--> calendar.get_events -> room 327? -> thermostat
-```
+### `webuntis.py`: talking to WebUntis
+
+WebUntis is used like this: you send a small JSON message to a web address.
+It says what WebUntis should do (`method`) and with which details (`params`).
+WebUntis answers with `result`, or with `error` if something went wrong.
+
+| Function | What it does |
+|---|---|
+| `anfrage()` | Sends **one** message to WebUntis and returns the result. Raises an error if WebUntis reports one. All other functions use it |
+| `schulen_suchen()` | Uses WebUntis's public school search: from a name like `Waltrop` it gets the school's **server** and **internal login name**, which are needed to sign in |
+| `stunden_holen()` | The main function, in four steps (below) |
+| `zeitpunkt()` | Turns WebUntis numbers like `20261214` and `755` into a real time: 14 Dec 2026, 07:55 |
+
+`stunden_holen()` step by step:
+
+1. **Sign in** (`authenticate`) with username and password. WebUntis returns a
+   session number, which is sent along with every further request, and your
+   person number.
+2. **Fetch the timetable** (`getTimetable`) for your person number and the
+   requested days. Only room and subject names are requested, no teachers
+   (data minimisation).
+3. **Sign out** (`logout`).
+4. **Simplify** the answer: skip cancelled lessons, take the subject and the
+   room, convert the times and sort by start time.
+
+Result: a list like
+`[{"beginn": 07:55, "ende": 08:40, "fach": "Physik", "raum": "327"}, ...]`
+
+### `calendar.py`: the calendar in Home Assistant
+
+The class `StundenplanKalender` is based on Home Assistant's `CalendarEntity`,
+so the calendar view, the on/off state and the action `calendar.get_events`
+work automatically. It stores the events in `self.termine` and fills in three
+parts:
+
+| Part | When it runs | What it does |
+|---|---|---|
+| `update()` | At start and every 15 minutes | Calls `stunden_holen()` for today and the next 7 days and turns each lesson into an event. **If it fails, the old events are kept**, so the heating keeps working |
+| `event` | Whenever Home Assistant needs the state | Returns the current or next lesson. State `on` during a lesson, otherwise `off` |
+| `async_get_events()` | When the automation calls `calendar.get_events` | Returns all events that overlap with the requested period, including lessons already in progress |
+
+Only `update()` talks to WebUntis. The other two only read the stored events,
+so they are fast.
+
+### Why 7 days and every 15 minutes?
+
+- **15 minutes:** timetable changes reach Home Assistant quickly enough
+  without asking WebUntis too often.
+- **7 days:** it costs the same single request as one day, and if WebUntis is
+  unreachable for a while, the calendar still has the coming lessons.
 
 Every line of the code is commented (in German).
 
@@ -126,21 +186,6 @@ actions:
 ```
 
 More rooms: copy the automation and replace `327` and the thermostat.
-
-## Testing your login in the terminal (without Home Assistant)
-
-In the root folder of the repository:
-
-```bash
-pip install requests
-# 1. Find your school -> shows server and login name
-python -m custom_components.webuntis_stundenplan.webuntis suche Waltrop
-# 2. Show your timetable with these details
-python -m custom_components.webuntis_stundenplan.webuntis SERVER SCHOOL USERNAME
-```
-
-The password is asked for without being shown, then your lessons for the next
-7 days are printed.
 
 > Accounts that can only sign in via school SSO or two-factor authentication
 > are not supported by the WebUntis interface.

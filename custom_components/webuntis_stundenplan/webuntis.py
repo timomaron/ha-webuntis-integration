@@ -1,305 +1,171 @@
 """
 webuntis.py – Holt den Stundenplan von WebUntis.
 
-Diese Datei hat NICHTS mit Home Assistant zu tun. Sie ist ganz normales
-Python. Dadurch kannst du sie auch alleine im Terminal ausprobieren
-(siehe ganz unten: "Zum Ausprobieren im Terminal").
+Diese Datei ist ganz normales Python und hat nichts mit Home Assistant zu tun.
 
-Inhalt:
-  0. schulen_suchen()     -> findet Server und Login-Namen einer Schule
-  1. Klasse WebUntis      -> spricht mit dem WebUntis-Server
-  2. datum_als_zahl()     -> macht aus einem Datum die Zahl 20261207
-  3. zeit_umrechnen()     -> macht aus 20261207 und 755 eine echte Uhrzeit
+So spricht man mit WebUntis:
+  Man schickt eine kleine Nachricht (im JSON-Format) an eine Adresse.
+  In der Nachricht steht, was WebUntis tun soll ("method") und mit welchen
+  Angaben ("params"). WebUntis antwortet mit "result" (hat geklappt)
+  oder mit "error" (Fehler, z. B. falsches Passwort).
+
+Die anderen Dateien benutzen nur zwei Funktionen:
+  schulen_suchen()  -> findet Server und Login-Namen einer Schule
+  stunden_holen()   -> holt deinen Stundenplan
 """
 
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import requests  # Bibliothek für Internet-Anfragen (ist in Home Assistant schon dabei)
+import requests  # Bibliothek für Internet-Anfragen (ist in Home Assistant dabei)
 
 # Alle Uhrzeiten aus WebUntis sind deutsche Ortszeit.
 ZEITZONE = ZoneInfo("Europe/Berlin")
 
 
-class WebUntisFehler(Exception):
-    """Eigener Fehlertyp für Fehlermeldungen von WebUntis.
+def anfrage(adresse, methode, parameter, sitzung=""):
+    """Schickt EINE Nachricht an WebUntis und gibt das Ergebnis zurück.
 
-    Neben dem Text merken wir uns den Fehlercode von WebUntis. Daran erkennt
-    das Einrichtungsfenster (config_flow.py), WAS falsch ist:
-        -8500 = Schulname falsch
-        -8504 = Benutzername oder Passwort falsch
-    """
-
-    def __init__(self, nachricht, code=None):
-        super().__init__(nachricht)  # Text wie bei einer normalen Exception
-        self.code = code
-
-
-# ---------------------------------------------------------------------------
-# 0. Schule suchen
-# ---------------------------------------------------------------------------
-# Jede Schule liegt bei WebUntis auf einem bestimmten Server (z. B.
-# "nessa.webuntis.com") und hat einen internen Login-Namen. Beides muss man
-# nicht selbst herausfinden: WebUntis hat eine öffentliche Schulsuche, die
-# auch die Untis-App benutzt. Man schickt einen Suchtext wie "Waltrop" und
-# bekommt alle passenden Schulen mit Server und Login-Namen zurück.
-SCHULSUCHE_URL = "https://schoolsearch.webuntis.com/schoolquery2"
-
-
-def schulen_suchen(suchtext):
-    """Sucht Schulen bei WebUntis.
-
-    Gibt eine Liste zurück, z. B.:
-        [{"name": "Theodor-Heuss-Gymnasium", "adresse": "45731 Waltrop, ...",
-          "server": "nessa.webuntis.com", "schule": "thg-waltrop"}, ...]
-
-    Bei zu vielen Treffern meldet WebUntis einen Fehler (WebUntisFehler),
-    dann muss der Suchtext genauer sein.
+    'sitzung' ist die Sitzungsnummer, die man beim Anmelden bekommt.
+    Sie wird als Cookie mitgeschickt, daran erkennt WebUntis uns wieder.
     """
     nachricht = {
         "id": "1",
-        "method": "searchSchool",
-        "params": [{"search": suchtext}],
+        "method": methode,
+        "params": parameter,
         "jsonrpc": "2.0",
     }
-    antwort = requests.post(SCHULSUCHE_URL, json=nachricht, timeout=30)
-    antwort.raise_for_status()
-    daten = antwort.json()
+    antwort = requests.post(
+        adresse,
+        json=nachricht,
+        cookies={"JSESSIONID": sitzung},
+        timeout=30,  # nach 30 Sekunden ohne Antwort aufgeben
+    )
+    daten = antwort.json()  # Antwort in ein Python-Dictionary umwandeln
 
+    # Hat WebUntis einen Fehler gemeldet? Dann hier abbrechen.
     if "error" in daten:
-        fehler = daten["error"]
-        raise WebUntisFehler(
-            fehler.get("message", "unbekannter Fehler"), fehler.get("code")
-        )
+        raise Exception(daten["error"]["message"])
+
+    return daten["result"]
+
+
+def schulen_suchen(suchtext):
+    """Sucht Schulen über die öffentliche Schulsuche von WebUntis.
+
+    Gibt eine Liste zurück, z. B.:
+        [{"name": "Gymnasium Musterstadt", "adresse": "12345 Musterstadt",
+          "server": "nessa.webuntis.com", "schule": "gym-musterstadt"}]
+
+    Bei zu vielen Treffern meldet WebUntis einen Fehler.
+    """
+    ergebnis = anfrage(
+        "https://schoolsearch.webuntis.com/schoolquery2",
+        "searchSchool",
+        [{"search": suchtext}],
+    )
 
     schulen = []
-    for schule in daten["result"]["schools"]:
+    for schule in ergebnis["schools"]:
         schulen.append(
             {
-                "name": schule.get("displayName", ""),
-                "adresse": schule.get("address", ""),
-                "server": schule["server"],      # z. B. "nessa.webuntis.com"
-                "schule": schule["loginName"],   # interner Login-Name der Schule
+                "name": schule["displayName"],
+                "adresse": schule["address"],
+                "server": schule["server"],     # z. B. "nessa.webuntis.com"
+                "schule": schule["loginName"],  # interner Name der Schule
             }
         )
     return schulen
 
 
-# ---------------------------------------------------------------------------
-# 1. Mit WebUntis sprechen
-# ---------------------------------------------------------------------------
-class WebUntis:
-    """Verbindung zu einem WebUntis-Konto.
+def stunden_holen(daten, von, bis):
+    """Holt alle stattfindenden Stunden zwischen zwei Tagen.
 
-    WebUntis hat eine sogenannte JSON-RPC-Schnittstelle. Das heißt:
-    Man schickt per POST eine kleine JSON-Nachricht an eine feste Adresse,
-    und in der Nachricht steht, welche Funktion man aufrufen will, z. B.:
+    'daten' sind die Angaben aus dem Einrichtungsfenster:
+        {"server": ..., "schule": ..., "benutzer": ..., "passwort": ...}
 
-        {"id": "1", "method": "authenticate", "params": {...}, "jsonrpc": "2.0"}
-
-    Die Antwort enthält entweder "result" (hat geklappt) oder "error".
+    Gibt eine Liste zurück, sortiert nach Uhrzeit, z. B.:
+        [{"beginn": 07:55, "ende": 08:40, "fach": "Physik", "raum": "327"}]
     """
+    adresse = (
+        f"https://{daten['server']}/WebUntis/jsonrpc.do?school={daten['schule']}"
+    )
 
-    def __init__(self, server, schule, benutzer, passwort):
-        # Die Adresse, an die alle Anfragen gehen.
-        # Beispiel: https://nessa.webuntis.com/WebUntis/jsonrpc.do?school=meine-schule
-        self.url = f"https://{server}/WebUntis/jsonrpc.do?school={schule}"
-        self.benutzer = benutzer
-        self.passwort = passwort
+    # --- 1. Anmelden ---
+    # Wir bekommen eine Sitzungsnummer und unsere Nummer bei WebUntis zurück.
+    login = anfrage(
+        adresse,
+        "authenticate",
+        {
+            "user": daten["benutzer"],
+            "password": daten["passwort"],
+            "client": "ha-webuntis-integration",
+        },
+    )
+    sitzung = login["sessionId"]
 
-    def _anfrage(self, sitzung, methode, parameter):
-        """Schickt EINE Anfrage an WebUntis und gibt das Ergebnis zurück."""
-        nachricht = {
-            "id": "1",               # beliebige Nummer, WebUntis schickt sie zurück
-            "method": methode,       # welche Funktion, z. B. "getTimetable"
-            "params": parameter,     # Zusatzangaben für diese Funktion
-            "jsonrpc": "2.0",        # Version des Protokolls, immer "2.0"
-        }
-        # POST-Anfrage abschicken. timeout=30: nach 30 Sekunden aufgeben.
-        antwort = sitzung.post(self.url, json=nachricht, timeout=30)
+    # --- 2. Stundenplan abrufen ---
+    perioden = anfrage(
+        adresse,
+        "getTimetable",
+        {
+            "options": {
+                # WESSEN Stundenplan: unser eigener
+                "element": {"id": login["personId"], "type": login["personType"]},
+                # Zeitraum. WebUntis will Daten als Zahl, z. B. 20261214
+                "startDate": int(von.strftime("%Y%m%d")),
+                "endDate": int(bis.strftime("%Y%m%d")),
+                # Namen statt interner Nummern (Lehrkräfte fragen wir nicht ab)
+                "roomFields": ["name"],
+                "subjectFields": ["longname"],
+            }
+        },
+        sitzung,
+    )
 
-        # Wenn der Server z. B. "404" oder "500" meldet -> Fehler auslösen
-        antwort.raise_for_status()
+    # --- 3. Abmelden ---
+    anfrage(adresse, "logout", {}, sitzung)
 
-        # Antwort von JSON-Text in ein Python-Dictionary umwandeln
-        daten = antwort.json()
+    # --- 4. Stunden in eine einfache Liste umbauen ---
+    # Eine Periode von WebUntis sieht etwa so aus:
+    #   {"date": 20261214, "startTime": 755, "endTime": 840,
+    #    "su": [{"longname": "Physik"}], "ro": [{"name": "327"}]}
+    # "su" = subjects (Fächer), "ro" = rooms (Räume)
+    stunden = []
+    for periode in perioden:
+        # Entfallene Stunden überspringen – da muss nicht geheizt werden.
+        if periode.get("code") == "cancelled":
+            continue
 
-        # Hat WebUntis einen Fehler gemeldet? (z. B. falsches Passwort)
-        if "error" in daten:
-            fehler = daten["error"]
-            raise WebUntisFehler(
-                fehler.get("message", "unbekannter Fehler"), fehler.get("code")
-            )
+        fach = "Unterricht"
+        if periode.get("su"):
+            fach = periode["su"][0]["longname"]  # erstes Fach
 
-        return daten["result"]
+        raum = ""
+        if periode.get("ro"):
+            raum = periode["ro"][0]["name"]  # erster Raum
 
-    def stunden_holen(self, von, bis):
-        """Holt alle stattfindenden Stunden zwischen zwei Tagen.
+        stunden.append(
+            {
+                "beginn": zeitpunkt(periode["date"], periode["startTime"]),
+                "ende": zeitpunkt(periode["date"], periode["endTime"]),
+                "fach": fach,
+                "raum": raum,
+            }
+        )
 
-        Ablauf: anmelden -> Stundenplan abrufen -> abmelden.
-
-        Gibt eine Liste von Dictionaries zurück, sortiert nach Uhrzeit, z. B.:
-            [{"beginn": datetime(...7:55), "ende": datetime(...8:40),
-              "fach": "Physik", "raum": "327"}, ...]
-        """
-        # Eine "Session" merkt sich Cookies. WebUntis erkennt uns nach dem
-        # Anmelden an einem Cookie namens JSESSIONID wieder.
-        with requests.Session() as sitzung:
-
-            # --- Schritt 1: Anmelden ---
-            login = self._anfrage(
-                sitzung,
-                "authenticate",
-                {
-                    "user": self.benutzer,
-                    "password": self.passwort,
-                    "client": "ha-webuntis-integration",  # Name unseres Programms
-                },
-            )
-            # Sitzungs-Cookie setzen, damit WebUntis weiß, dass wir angemeldet sind
-            sitzung.cookies.set("JSESSIONID", login["sessionId"])
-
-            try:
-                # --- Schritt 2: Stundenplan abrufen ---
-                # personType und personId sagen WebUntis, WESSEN Stundenplan
-                # wir wollen: unseren eigenen (z. B. Typ 5 = Schüler).
-                perioden = self._anfrage(
-                    sitzung,
-                    "getTimetable",
-                    {
-                        "options": {
-                            "element": {
-                                "id": login["personId"],
-                                "type": login["personType"],
-                            },
-                            "startDate": datum_als_zahl(von),
-                            "endDate": datum_als_zahl(bis),
-                            # Wir wollen die NAMEN von Räumen und Fächern,
-                            # nicht nur deren interne Nummern.
-                            # Lehrkräfte fragen wir absichtlich nicht ab
-                            # (Datensparsamkeit, siehe Projektarbeit Kap. 2.8).
-                            "roomFields": ["name"],
-                            "subjectFields": ["name", "longname"],
-                        }
-                    },
-                )
-            finally:
-                # --- Schritt 3: Abmelden ---
-                # "finally" läuft IMMER, auch wenn Schritt 2 einen Fehler hatte.
-                # So bleibt nie eine Sitzung offen.
-                try:
-                    self._anfrage(sitzung, "logout", {})
-                except Exception:
-                    pass  # Wenn das Abmelden scheitert, ist das nicht schlimm.
-
-        # --- Schritt 4: Antwort in eine einfache Liste umbauen ---
-        # Eine Periode von WebUntis sieht etwa so aus:
-        #   {"date": 20261207, "startTime": 755, "endTime": 840,
-        #    "su": [{"name": "PH", "longname": "Physik"}],
-        #    "ro": [{"name": "327"}], "code": "cancelled"}
-        stunden = []
-        for periode in perioden:
-            # Entfallene Stunden überspringen – da muss nicht geheizt werden.
-            if periode.get("code") == "cancelled":
-                continue
-
-            # "su" = subjects (Fächer), "ro" = rooms (Räume).
-            # Beides sind Listen, weil eine Stunde mehrere haben kann.
-            faecher = periode.get("su", [])
-            raeume = periode.get("ro", [])
-
-            stunden.append(
-                {
-                    "beginn": zeit_umrechnen(periode["date"], periode["startTime"]),
-                    "ende": zeit_umrechnen(periode["date"], periode["endTime"]),
-                    # Langer Fachname, z. B. "Physik" (falls vorhanden, sonst "PH")
-                    "fach": ", ".join(f.get("longname") or f["name"] for f in faecher)
-                    or "Unterricht",
-                    # Raum, z. B. "327". Bei mehreren Räumen: "327, 328"
-                    "raum": ", ".join(r["name"] for r in raeume),
-                }
-            )
-
-        # Nach Beginn sortieren – WebUntis liefert die Stunden ungeordnet.
-        stunden.sort(key=lambda stunde: stunde["beginn"])
-        return stunden
+    # Nach Beginn sortieren, WebUntis liefert die Stunden ungeordnet.
+    stunden.sort(key=lambda stunde: stunde["beginn"])
+    return stunden
 
 
-# ---------------------------------------------------------------------------
-# 2. + 3. Datum und Uhrzeit umrechnen
-# ---------------------------------------------------------------------------
-def datum_als_zahl(tag):
-    """date(2026, 12, 7) -> 20261207  (so will WebUntis das Datum haben)"""
-    return tag.year * 10000 + tag.month * 100 + tag.day
-
-
-def zeit_umrechnen(datum, uhrzeit):
+def zeitpunkt(datum, uhrzeit):
     """Macht aus WebUntis-Zahlen eine echte Uhrzeit.
 
-    Beispiel: datum=20261207, uhrzeit=755  ->  7. Dezember 2026, 07:55 Uhr
-
-    Rechentricks:
-      20261207 // 10000       = 2026   (Jahr)
-      20261207 // 100 % 100   = 12     (Monat)
-      20261207 % 100          = 7      (Tag)
-      755 // 100              = 7      (Stunde)
-      755 % 100               = 55     (Minute)
-    ( // ist Division ohne Rest, % ist der Rest )
+    Beispiel: 20261214 und 755  ->  14.12.2026, 07:55 Uhr
     """
-    return datetime(
-        datum // 10000,
-        datum // 100 % 100,
-        datum % 100,
-        uhrzeit // 100,
-        uhrzeit % 100,
-        tzinfo=ZEITZONE,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Zum Ausprobieren im Terminal (ohne Home Assistant).
-# Im Hauptordner des Repositorys ausführen:
-#
-#   pip install requests
-#   python -m custom_components.webuntis_stundenplan.webuntis suche Waltrop
-#   python -m custom_components.webuntis_stundenplan.webuntis SERVER SCHULE BENUTZER
-#
-# Der erste Befehl sucht die Schule und zeigt Server und Login-Namen an.
-# Der zweite zeigt mit diesen Angaben deinen Stundenplan.
-#
-# Warum "python -m ..." und nicht "python webuntis.py"? Im selben Ordner liegt
-# unsere Datei calendar.py. Python hat aber auch ein eingebautes Modul namens
-# "calendar", das requests im Hintergrund benutzt. Startet man das Skript
-# direkt aus diesem Ordner, würde Python versehentlich UNSERE calendar.py laden.
-#
-# Das Passwort wird verdeckt abgefragt.
-# ---------------------------------------------------------------------------
-if __name__ == "__main__":
-    import getpass
-    import sys
-
-    # Schule suchen:  python -m ...webuntis suche Waltrop
-    if len(sys.argv) >= 3 and sys.argv[1] == "suche":
-        for schule in schulen_suchen(" ".join(sys.argv[2:])):
-            print(f"{schule['name']} ({schule['adresse']})")
-            print(f"    server: {schule['server']}   schule: {schule['schule']}")
-        sys.exit(0)
-
-    if len(sys.argv) != 4:
-        print("Schule suchen:      python -m custom_components.webuntis_stundenplan.webuntis suche SUCHTEXT")
-        print("Stundenplan testen: python -m custom_components.webuntis_stundenplan.webuntis SERVER SCHULE BENUTZER")
-        sys.exit(1)
-
-    server, schule, benutzer = sys.argv[1:]
-    passwort = getpass.getpass("Passwort: ")
-
-    heute = date.today()
-    stunden = WebUntis(server, schule, benutzer, passwort).stunden_holen(
-        heute, heute + timedelta(days=7)
-    )
-
-    for stunde in stunden:
-        print(
-            f"{stunde['beginn']:%a %d.%m. %H:%M}-{stunde['ende']:%H:%M}  "
-            f"Raum {stunde['raum']:<6}  {stunde['fach']}"
-        )
+    # Beide Zahlen zu einem Text zusammenkleben: "202612140755"
+    # ":04" füllt die Uhrzeit vorne mit Nullen auf 4 Stellen auf (755 -> 0755).
+    text = f"{datum}{uhrzeit:04}"
+    # Den Text lesen: Jahr, Monat, Tag, Stunde, Minute
+    return datetime.strptime(text, "%Y%m%d%H%M").replace(tzinfo=ZEITZONE)

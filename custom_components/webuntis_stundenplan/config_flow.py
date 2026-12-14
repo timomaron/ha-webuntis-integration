@@ -35,7 +35,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .webuntis import WebUntis, WebUntisFehler, schulen_suchen
+from .webuntis import schulen_suchen, stunden_holen
 
 # Der Name unserer Integration. Muss genau so heißen wie in manifest.json.
 DOMAIN = "webuntis_stundenplan"
@@ -79,11 +79,12 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
                 self.schulen = await self.hass.async_add_executor_job(
                     schulen_suchen, eingabe["search"].strip()
                 )
-            except WebUntisFehler:
-                # Meist: zu viele Treffer -> Suchtext genauer machen
-                fehler["base"] = "too_many_schools"
             except requests.RequestException:
+                # Keine Antwort: kein Internet, Zeitüberschreitung
                 fehler["base"] = "cannot_connect"
+            except Exception:
+                # WebUntis meldet einen Fehler, meist: zu viele Treffer
+                fehler["base"] = "too_many_schools"
             else:
                 if not self.schulen:
                     fehler["base"] = "no_school"
@@ -174,24 +175,14 @@ class WebUntisConfigFlow(ConfigFlow, domain=DOMAIN):
         Gibt ein leeres Dictionary zurück, wenn alles stimmt, sonst z. B.
         {"base": "invalid_auth"}. Der Text dazu steht in translations/en.json.
         """
-        webuntis = WebUntis(
-            daten["server"], daten["schule"], daten["benutzer"], daten["passwort"]
-        )
         heute = date.today()
         try:
             # Wie oben: Internet-Abruf im Hintergrund-Thread
-            await self.hass.async_add_executor_job(
-                webuntis.stunden_holen, heute, heute
-            )
-        except WebUntisFehler as fehler:
-            # WebUntis hat geantwortet, aber mit einer Fehlermeldung
-            if fehler.code == -8504:
-                return {"base": "invalid_auth"}
-            return {"base": "unknown"}
+            await self.hass.async_add_executor_job(stunden_holen, daten, heute, heute)
         except requests.RequestException:
             # Keine Antwort: kein Internet, Zeitüberschreitung
             return {"base": "cannot_connect"}
         except Exception:
-            # Alles andere, z. B. ein Elternkonto ohne eigenen Stundenplan
-            return {"base": "unknown"}
+            # WebUntis meldet einen Fehler, meist: falscher Benutzer oder Passwort
+            return {"base": "invalid_auth"}
         return {}

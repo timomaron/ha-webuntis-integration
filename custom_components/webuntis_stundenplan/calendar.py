@@ -1,17 +1,10 @@
 """
 calendar.py – Stellt den Stundenplan als Kalender in Home Assistant bereit.
 
-Das ist ALLES, was die Integration in Home Assistant macht: ein Kalender.
 Jede Unterrichtsstunde wird ein Termin:
-
     Titel (summary):   "Physik"
-    Ort   (location):  "327"          <- danach filtert die Automatisierung
+    Ort   (location):  "327"     <- danach filtert die Automatisierung
     Beginn / Ende:     07:55 - 08:40
-
-Was mit dem Kalender passiert (z. B. Heizung steuern), entscheidest du
-in einer Automatisierung (siehe README).
-
-Die Zugangsdaten kommen aus dem Einrichtungsfenster (config_flow.py).
 """
 
 from datetime import date, timedelta
@@ -20,103 +13,78 @@ import logging
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.util import dt as dt_util
 
-from .webuntis import WebUntis  # unsere eigene Datei webuntis.py
+from .webuntis import stunden_holen
 
-# Damit wir Meldungen ins Home-Assistant-Protokoll schreiben können
+# Damit wir Warnungen ins Protokoll von Home Assistant schreiben können
 _LOGGER = logging.getLogger(__name__)
 
-# Wie oft Home Assistant update() aufruft, also bei WebUntis nachfragt.
-# 15 Minuten reichen: Der Stundenplan ändert sich nicht minütlich.
+# Home Assistant ruft update() in diesem Abstand auf.
 SCAN_INTERVAL = timedelta(minutes=15)
-
-# Wie viele Tage im Voraus wir den Stundenplan laden.
-TAGE_IM_VORAUS = 7
 
 
 async def async_setup_entry(homeassistant, entry, async_add_entities):
-    """Wird beim Start aufgerufen (von __init__.py weitergeleitet).
+    """Wird beim Start aufgerufen: Kalender bauen und anmelden.
 
-    'entry.data' enthält die Angaben aus dem Einrichtungsfenster.
-    Mit 'async_add_entities' melden wir unseren Kalender bei Home Assistant an.
+    update_before_add=True: vorher einmal update() aufrufen,
+    damit der Kalender gleich Termine hat.
     """
-    daten = entry.data
-    webuntis = WebUntis(
-        daten["server"], daten["schule"], daten["benutzer"], daten["passwort"]
-    )
-    kalender = StundenplanKalender(webuntis, entry.entry_id)
-
-    # update_before_add=True: sofort einmal update() aufrufen,
-    # damit der Kalender gleich Termine hat
-    async_add_entities([kalender], update_before_add=True)
+    async_add_entities([StundenplanKalender(entry)], update_before_add=True)
 
 
 class StundenplanKalender(CalendarEntity):
-    """Der Kalender. Er merkt sich die Termine und gibt sie Home Assistant."""
+    """Der Kalender. Er merkt sich die Termine in self.termine."""
 
-    def __init__(self, webuntis, eintrag_id):
-        self.webuntis = webuntis
-        self.termine = []  # Liste von CalendarEvent, wird in update() gefüllt
-        # Name des Kalenders -> Entität heißt calendar.webuntis_stundenplan
-        self._attr_name = "WebUntis Stundenplan"
-        # Eindeutige ID: Damit kannst du den Kalender in der Oberfläche umbenennen.
-        self._attr_unique_id = eintrag_id
+    def __init__(self, entry):
+        self.daten = entry.data  # Angaben aus dem Einrichtungsfenster
+        self.termine = []        # wird in update() gefüllt
+        self._attr_name = "WebUntis Stundenplan"  # -> calendar.webuntis_stundenplan
+        self._attr_unique_id = entry.entry_id     # damit man ihn umbenennen kann
 
     def update(self):
-        """Holt den Stundenplan von WebUntis.
-
-        Home Assistant ruft diese Funktion alle 15 Minuten auf (SCAN_INTERVAL).
-        Sie läuft in einem eigenen Hintergrund-Thread, deshalb darf sie
-        "blockieren", also auf die Antwort aus dem Internet warten.
-        """
+        """Holt den Stundenplan von heute bis in 7 Tagen (alle 15 Minuten)."""
         heute = date.today()
         try:
-            stunden = self.webuntis.stunden_holen(
-                heute, heute + timedelta(days=TAGE_IM_VORAUS)
-            )
+            stunden = stunden_holen(self.daten, heute, heute + timedelta(days=7))
         except Exception as fehler:
-            # Kein Internet, WebUntis down, Passwort falsch, ...
-            # Wir schreiben eine Warnung ins Protokoll und behalten einfach die
-            # ALTEN Termine. So läuft die Heizungssteuerung weiter.
+            # Kein Internet, WebUntis nicht erreichbar, ...
+            # Dann behalten wir die alten Termine, die Heizung läuft weiter.
             _LOGGER.warning("WebUntis-Abruf fehlgeschlagen: %s", fehler)
             return
 
-        # Jede Stunde in einen Home-Assistant-Termin (CalendarEvent) umwandeln
-        self.termine = [
-            CalendarEvent(
-                start=stunde["beginn"],
-                end=stunde["ende"],
-                summary=stunde["fach"],
-                location=stunde["raum"],
+        # Jede Stunde in einen Termin von Home Assistant umwandeln
+        neue_termine = []
+        for stunde in stunden:
+            neue_termine.append(
+                CalendarEvent(
+                    start=stunde["beginn"],
+                    end=stunde["ende"],
+                    summary=stunde["fach"],
+                    location=stunde["raum"],
+                )
             )
-            for stunde in stunden
-        ]
+        self.termine = neue_termine
 
     @property
     def event(self):
-        """Der aktuelle oder nächste Termin.
+        """Der Termin, der gerade läuft oder als Nächstes kommt.
 
-        Daraus macht Home Assistant den Zustand des Kalenders:
-        "on" während einer Stunde, sonst "off". Bei Beginn und Ende eines
-        Termins aktualisiert Home Assistant den Zustand von selbst.
+        Daraus macht Home Assistant den Zustand: "on" während einer Stunde,
+        sonst "off".
         """
         jetzt = dt_util.now()
-        for termin in self.termine:  # Termine sind nach Beginn sortiert
-            if termin.end > jetzt:   # erster Termin, der noch nicht vorbei ist
+        for termin in self.termine:
+            if termin.end > jetzt:  # erster Termin, der noch nicht vorbei ist
                 return termin
         return None
 
     async def async_get_events(self, homeassistant, start_date, end_date):
-        """Alle Termine in einem Zeitraum.
+        """Alle Termine zwischen start_date und end_date.
 
-        Wird z. B. von der Aktion calendar.get_events in deiner Automatisierung
-        und von der Kalenderansicht in Home Assistant benutzt.
-
-        Ein Termin gehört dazu, wenn er sich mit dem Zeitraum überschneidet:
-        er endet NACH dem Anfang und beginnt VOR dem Ende des Zeitraums.
-        So sind auch Stunden dabei, die gerade schon laufen.
+        Wird von calendar.get_events in deiner Automatisierung benutzt.
+        Auch Stunden, die gerade schon laufen, gehören dazu.
         """
-        return [
-            termin
-            for termin in self.termine
-            if termin.end > start_date and termin.start < end_date
-        ]
+        gefunden = []
+        for termin in self.termine:
+            if termin.end > start_date and termin.start < end_date:
+                gefunden.append(termin)
+        return gefunden
